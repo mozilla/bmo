@@ -60,7 +60,9 @@
 
 [% IF split_cf_crash_signature.size %]
   [%# socorro_lens_url() is defined in Bugzilla/Template.pm %]
-  [% SET lens_url = socorro_lens_url(split_cf_crash_signature, bug.cf_crash_data_url) %]
+  [%# Like the crash table, fall back to the URL field for older bugs. %]
+  [% SET lens_url = socorro_lens_url(split_cf_crash_signature,
+                                     bug.cf_crash_data_url || bug.bug_file_loc) %]
   [% IF lens_url %]
     <div class="field edit-hide" id="field-crash-graph">
       <div class="name"></div>
