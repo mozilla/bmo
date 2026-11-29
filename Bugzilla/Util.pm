@@ -298,8 +298,7 @@ sub i_am_cgi {
 
 sub i_am_webservice {
   my $usage_mode = Bugzilla->usage_mode;
-  return $usage_mode == USAGE_MODE_JSON
-    || $usage_mode == USAGE_MODE_REST
+  return $usage_mode == USAGE_MODE_REST
     || $usage_mode == USAGE_MODE_MOJO_REST;
 }
 
@@ -1260,7 +1259,7 @@ in a command-line script.
 =item C<i_am_webservice()>
 
 Tells you whether or not the current usage mode is WebServices related
-such as JSON-RPC or REST.
+such as the REST API.
 
 =item C<is_webserver_group()>
 
