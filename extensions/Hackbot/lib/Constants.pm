@@ -49,8 +49,10 @@ use constant HACKBOT_CACHE_SECONDS => 30;
 # 304) instead of a full fetch.
 use constant HACKBOT_REVALIDATE_SECONDS => 86_400;
 
-# Failed lookups are cached briefly so a Hackbot outage doesn't add an API
-# call to every bug view, while still recovering quickly.
+# How long to wait after a failed lookup before asking Hackbot again, so an
+# outage doesn't add an API call to every bug view, while still recovering
+# quickly. Meanwhile the last good run list is served if there is one, or
+# else the failure itself is cached.
 use constant HACKBOT_ERROR_CACHE_SECONDS => 60;
 
 # The run states defined by the Hackbot API (RunStatus in hackbot-api).

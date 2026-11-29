@@ -72,7 +72,9 @@ $t->get_ok($url . "rest/hackbot/bug_runs/$bug_id")->status_is(401);
 $t->get_ok($url
     . "rest/hackbot/bug_runs/$bug_id" =>
     {'X-Bugzilla-API-Key' => $unprivileged_key})
+  ->status_is(401)
   ->json_is('/error', 1)
+  ->json_is('/code',  304)    # auth_failure
   ->json_hasnt('/runs');
 
 # An editbugs member gets the runs, with no requester email exposed.
@@ -90,6 +92,7 @@ $t->get_ok($url
 # A non-numeric bug id is rejected.
 $t->get_ok(
   $url . 'rest/hackbot/bug_runs/abc' => {'X-Bugzilla-API-Key' => $editbugs_key})
+  ->status_is(400)
   ->json_is('/error', 1);
 
 # Runs on a bug the user can't see are not shown, even to editbugs members.
@@ -106,7 +109,9 @@ seed_runs($private_bug_id);
 $t->get_ok($url
     . "rest/hackbot/bug_runs/$private_bug_id" =>
     {'X-Bugzilla-API-Key' => $admin_key})
+  ->status_is(401)
   ->json_is('/error', 1)
+  ->json_is('/code',  102)    # bug_access_denied
   ->json_hasnt('/runs');
 
 $t->get_ok($url

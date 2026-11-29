@@ -283,7 +283,7 @@ subtest 'origin and requester' => sub {
 };
 
 SKIP: {
-  skip 'memcached is not enabled', 1 unless Bugzilla->memcached->enabled;
+  skip 'memcached is not enabled', 2 unless Bugzilla->memcached->enabled;
 
   subtest 'ETag caching' => sub {
     reset_cache();
@@ -291,6 +291,7 @@ SKIP: {
       {ok => 1, etag         => '"v1"', runs   => [run_doc()]},
       {ok => 1, not_modified => 1,      etag   => '"v1"'},
       {ok => 0, status       => 503,    errmsg => 'down'},
+      {ok => 1, not_modified => 1,      etag   => '"v1"'},
     );
 
     is(scalar @{fetch($client)->{runs}}, 1, 'first load fetches');
@@ -305,9 +306,26 @@ SKIP: {
 
     expire_cache();
 
+    $result = fetch($client);
+    ok($result->{ok}, 'failed revalidation still succeeds');
+    is(scalar @{$result->{runs}}, 1, 'failed revalidation serves the stale runs');
+    fetch($client);
+    is($client->calls, 3, 'no further request until the retry delay passes');
+
+    expire_cache();
+
+    $result = fetch($client);
+    is($client->{etags}[3], '"v1"', 'retry after a failure keeps the ETag');
+    is(scalar @{$result->{runs}}, 1, 'retry after a failure reuses the runs');
+  };
+
+  subtest 'failure with no cached runs' => sub {
+    reset_cache();
+    my $client = FakeClient->new({ok => 0, status => 503, errmsg => 'down'});
+
     ok(!fetch($client)->{ok}, 'API failure is reported');
     ok(!fetch($client)->{ok}, 'failure is cached');
-    is($client->calls, 3, 'cached failure makes no further request');
+    is($client->calls, 1, 'cached failure makes no further request');
   };
 }
 

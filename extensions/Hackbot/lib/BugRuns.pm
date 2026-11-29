@@ -77,7 +77,16 @@ sub _refresh {
 
   unless ($response->{ok}) {
     _warn_failure($bug_id, $response);
-    my $entry = {error => 1, fresh_until => time() + HACKBOT_ERROR_CACHE_SECONDS};
+    my $retry_at = time() + HACKBOT_ERROR_CACHE_SECONDS;
+
+    # Keep showing the last good list, and keep its ETag so recovery can be a
+    # cheap 304. Only a bug with no good copy caches the error.
+    if ($stale) {
+      my $entry = {%$stale, fresh_until => $retry_at};
+      _store($key, $entry, HACKBOT_REVALIDATE_SECONDS);
+      return $entry;
+    }
+    my $entry = {error => 1, fresh_until => $retry_at};
     _store($key, $entry, HACKBOT_ERROR_CACHE_SECONDS);
     return $entry;
   }
