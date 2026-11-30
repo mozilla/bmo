@@ -17,7 +17,9 @@ our @EXPORT = qw(
   WS_ERROR_CODE
 
   STATUS_BAD_REQUEST
+  STATUS_NOT_AUTHORIZED
   STATUS_NOT_FOUND
+  STATUS_REQUEST_TOO_LARGE
   REST_STATUS_CODE_MAP
 
   ERROR_UNKNOWN_FATAL
@@ -31,9 +33,8 @@ our @EXPORT = qw(
 # fatal errors should have a number below 0.
 #
 # This hash should generally contain any error that could be thrown
-# by the WebService interface. If it's extremely unlikely that the
-# error could be thrown (like some CodeErrors), it doesn't have to
-# be listed here.
+# by the API. If it's extremely unlikely that the error could be thrown
+# (like some CodeErrors), it doesn't have to be listed here.
 #
 # "Transient" means "If you resubmit that request with different data,
 # it may work."
@@ -225,8 +226,7 @@ use constant WS_ERROR_CODE => {
   # Job queue errors 1400-1500
   jobqueue_status_error => 1400,
 
-  # Errors thrown by the WebService itself. The ones that are negative
-  # conform to http://xmlrpc-epi.sourceforge.net/specs/rfc.fault_codes.php
+  # Errors thrown by the API layer itself.
   unknown_method                => -32601,
   rest_invalid_resource         => 32614,
 };
@@ -273,7 +273,7 @@ sub REST_STATUS_CODE_MAP {
   return $status_code_map;
 }
 
-# These are the fallback defaults for errors not in ERROR_CODE.
+# These are the fallback defaults for errors not in WS_ERROR_CODE.
 use constant ERROR_UNKNOWN_FATAL     => -32000;
 use constant ERROR_UNKNOWN_TRANSIENT => 32000;
 
