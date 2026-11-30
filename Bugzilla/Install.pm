@@ -197,12 +197,6 @@ sub SETTINGS {
       category => 'Reviews and Needinfo'
     },
     {
-      name     => 'api_key_only',
-      options  => ['on', 'off'],
-      default  => 'off',
-      category => 'API'
-    },
-    {
       name     => 'autosize_comments',
       options  => ['on', 'off'],
       default  => 'on',
@@ -216,6 +210,14 @@ sub SETTINGS {
     },
   ];
 }
+
+# Settings that used to be defined in SETTINGS and must be deleted, along
+# with any user choices for them, from existing installations.
+use constant OBSOLETE_SETTINGS => (
+
+  # 2026-11-29 -- Bug 2099092
+  'api_key_only',
+);
 
 use constant SYSTEM_GROUPS => (
   {name => 'admin',        description => 'Administrators'},
@@ -318,6 +320,10 @@ sub update_settings {
   my @settings = @{SETTINGS()};
   foreach my $params (@settings) {
     add_setting($params);
+  }
+
+  foreach my $name (OBSOLETE_SETTINGS) {
+    remove_setting($name);
   }
 }
 
@@ -590,6 +596,11 @@ issues after the database is completely set up and configured.
 
 Contains information about Settings, used by L</update_settings()>.
 
+=item C<OBSOLETE_SETTINGS>
+
+Names of Settings that are no longer used. L</update_settings()> deletes
+them, along with any user choices for them.
+
 =back
 
 =head1 SUBROUTINES
@@ -598,7 +609,8 @@ Contains information about Settings, used by L</update_settings()>.
 
 =item C<update_settings()>
 
-Description: Adds and updates Settings for users.
+Description: Adds and updates Settings for users, and removes any
+             listed in L</OBSOLETE_SETTINGS>.
 
 Params:      none
 

@@ -35,7 +35,7 @@ sub get_login_info {
   my ($self) = @_;
   my $cgi    = Bugzilla->cgi;
   my $dbh    = Bugzilla->dbh;
-  my ($user_id, $login_cookie, $is_internal);
+  my ($user_id, $login_cookie);
 
   $login_cookie = $cgi->cookie("Bugzilla_logincookie");
   $user_id      = $cgi->cookie("Bugzilla_login");
@@ -68,7 +68,6 @@ sub get_login_info {
         Bugzilla->check_rate_limit('token_mismatch');
         ThrowUserError('auth_invalid_token', {token => $api_token});
       }
-      $is_internal = 1;
     }
     elsif ($login_cookie && Bugzilla->usage_mode == USAGE_MODE_REST) {
 
@@ -99,15 +98,6 @@ sub get_login_info {
 
     # If the cookie is valid, return a valid username.
     if (defined $db_cookie && secure_compare($cookie_hash, $db_cookie)) {
-
-      # forbid logging in with a cookie if only api-keys are allowed
-      if (i_am_webservice() && !$is_internal) {
-        my $user = Bugzilla::User->new({id => $user_id, cache => 1});
-        if ($user->settings->{api_key_only}->{value} eq 'on') {
-          Bugzilla->check_rate_limit('token_mismatch');
-          ThrowUserError('invalid_cookies_or_token');
-        }
-      }
 
       # If we logged in successfully, then update the lastused
       # time on the login cookie
