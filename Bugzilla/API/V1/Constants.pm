@@ -5,7 +5,7 @@
 # This Source Code Form is "Incompatible With Secondary Licenses", as
 # defined by the Mozilla Public License, v. 2.0.
 
-package Bugzilla::WebService::Constants;
+package Bugzilla::API::V1::Constants;
 
 use 5.10.1;
 use strict;
@@ -16,14 +16,8 @@ use base qw(Exporter);
 our @EXPORT = qw(
   WS_ERROR_CODE
 
-  STATUS_OK
-  STATUS_CREATED
-  STATUS_ACCEPTED
-  STATUS_NO_CONTENT
-  STATUS_MULTIPLE_CHOICES
   STATUS_BAD_REQUEST
   STATUS_NOT_FOUND
-  STATUS_GONE
   REST_STATUS_CODE_MAP
 
   ERROR_UNKNOWN_FATAL
@@ -240,15 +234,9 @@ use constant WS_ERROR_CODE => {
 # RESTful webservices use the HTTP status code
 # to describe whether a call was successful or
 # to describe the type of error that occurred.
-use constant STATUS_OK               => 200;
-use constant STATUS_CREATED          => 201;
-use constant STATUS_ACCEPTED         => 202;
-use constant STATUS_NO_CONTENT       => 204;
-use constant STATUS_MULTIPLE_CHOICES => 300;
-use constant STATUS_BAD_REQUEST      => 400;
-use constant STATUS_NOT_AUTHORIZED   => 401;
-use constant STATUS_NOT_FOUND        => 404;
-use constant STATUS_GONE             => 410;
+use constant STATUS_BAD_REQUEST       => 400;
+use constant STATUS_NOT_AUTHORIZED    => 401;
+use constant STATUS_NOT_FOUND         => 404;
 use constant STATUS_REQUEST_TOO_LARGE => 413;
 
 # The integer value is the error code above returned by
@@ -288,8 +276,6 @@ sub REST_STATUS_CODE_MAP {
 # These are the fallback defaults for errors not in ERROR_CODE.
 use constant ERROR_UNKNOWN_FATAL     => -32000;
 use constant ERROR_UNKNOWN_TRANSIENT => 32000;
-
-use constant ERROR_GENERAL => 999;
 
 # Custom HTTP headers that can be used for API authentication rather than
 # passing as URL parameters. This is useful if you do not want sensitive

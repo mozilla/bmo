@@ -17,7 +17,6 @@ use constant user_can_create_account => 1;
 use constant auth_method             => 'CGI';
 
 use Bugzilla::Constants;
-use Bugzilla::WebService::Constants;
 use Bugzilla::Util;
 use Bugzilla::Error;
 use Bugzilla::Token;

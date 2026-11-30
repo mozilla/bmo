@@ -1734,7 +1734,7 @@ Params:
 =item C<error_map>
 
 A hash that maps the names of errors (like C<invalid_param>) to numbers.
-See L<Bugzilla::WebService::Constants/WS_ERROR_CODE> for an example.
+See L<Bugzilla::API::V1::Constants/WS_ERROR_CODE> for an example.
 
 =back
 
@@ -1743,9 +1743,9 @@ See L<Bugzilla::WebService::Constants/WS_ERROR_CODE> for an example.
 This hook allows an extension to change the status codes returned by
 specific webservice errors. The valid internal error codes that Bugzilla
 generates, and the status codes they map to by default, are defined in the
-C<WS_ERROR_CODE> constant in C<Bugzilla::WebService::Constants>. When
+C<WS_ERROR_CODE> constant in C<Bugzilla::API::V1::Constants>. When
 remapping an error, you may wish to use an existing status code constant.
-Such constants are also in C<Bugzilla::WebService::Constants> and start
+Such constants are also in C<Bugzilla::API::V1::Constants> and start
 with C<STATUS_*> such as C<STATUS_BAD_REQUEST>.
 
 Params:
