@@ -120,6 +120,8 @@ $(function() {
                         params.push('format=' + encodeURIComponent(that.data('format')));
                     if (that.data('cloned_bug_id'))
                         params.push('cloned_bug_id=' + encodeURIComponent(that.data('cloned_bug_id')));
+                    if (that.data('creation_callback'))
+                        params.push('creation_callback=' + encodeURIComponent(that.data('creation_callback')));
                     params.push('product=' + encodeURIComponent(suggestion.data.product));
                     if (suggestion.data.component)
                         params.push('component=' + encodeURIComponent(suggestion.data.component));

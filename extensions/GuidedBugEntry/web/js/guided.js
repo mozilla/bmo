@@ -279,6 +279,19 @@ class GuidedBugEntry {
   }
 
   /**
+   * Carry enter_bug.cgi's `creation_callback`, if any, to another bug entry
+   * form, so the local tool that opened this one still learns the new bug ID.
+   * @param {URLSearchParams} params Query parameters of the form's URL.
+   */
+  static addCreationCallback(params) {
+    const callback = document.querySelector('meta[name="creation-callback"]')?.content;
+
+    if (callback) {
+      params.set('creation_callback', callback);
+    }
+  }
+
+  /**
    * Set the advanced bug entry link.
    */
   static setAdvancedLink() {
@@ -294,6 +307,8 @@ class GuidedBugEntry {
     if (summary) {
       params.set('short_desc', summary);
     }
+
+    GuidedBugEntry.addCreationCallback(params);
 
     const href = `${BUGZILLA.config.basepath}enter_bug.cgi?${params}`;
 
@@ -1166,6 +1181,8 @@ class GuidedBugEntryFormPage {
         product: productName,
         short_desc: productSummary,
       });
+
+      GuidedBugEntry.addCreationCallback(params);
 
       document.location.href = `${BUGZILLA.config.basepath}enter_bug.cgi?${params}`;
       GuidedBugEntry.updateStep = false;
