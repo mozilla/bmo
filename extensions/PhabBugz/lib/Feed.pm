@@ -35,8 +35,10 @@ use Bugzilla::Extension::PhabBugz::Policy;
 use Bugzilla::Extension::PhabBugz::Revision;
 use Bugzilla::Extension::PhabBugz::User;
 use Bugzilla::Extension::PhabBugz::Util qw(
+  cc_triage_owner
   create_revision_attachment
   get_bug_role_phids
+  get_revision_attachment
   is_attachment_phab_revision
   request
   set_attachment_approval_flags
@@ -731,6 +733,11 @@ sub process_revision_change {
 
     # Always make sure secure-revison and proper bmo-<group> project tags are on the revision.
     $revision->set_private_project_tags($set_project_names);
+
+    # When a revision is first attached to a private bug, CC the triage
+    # owner so they can see the revision. This is only done once so that
+    # removing themselves from the CC list sticks.
+    cc_triage_owner($bug) if !get_revision_attachment($bug, $revision);
 
     # Subscriber list of the private revision should always match
     # the bug roles such as assignee, qa contact, and cc members.
