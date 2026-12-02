@@ -13,4 +13,8 @@ use warnings;
 
 use constant NAME => 'Hackbot';
 
+use constant REQUIRED_MODULES => [];
+
+use constant OPTIONAL_MODULES => [];
+
 __PACKAGE__->NAME;

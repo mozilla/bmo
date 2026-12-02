@@ -8,11 +8,14 @@
 
 [%
    title = "Hackbot"
-   desc = "Configure Hackbot Integration"
+   desc = "Settings for the Hackbot integration"
 %]
 
 [%
    param_descs = {
+     hackbot_user =>
+       "The login of the Hackbot account. Metadata at the top of this account's comments is hidden and shown in the "
+       _ "comment header instead. Leave this empty to turn the integration off.",
      hackbot_runs_enabled =>
        'Show the Hackbot runs for a bug on the bug page (editbugs members only).',
      hackbot_api_url =>

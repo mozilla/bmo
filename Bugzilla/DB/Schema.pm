@@ -748,14 +748,17 @@ use constant ABSTRACT_SCHEMA => {
         REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'},
       },
       # The user who made the change. Not always the setter: redirecting a
-      # request keeps the original setter. Nullable until all pods write it.
-      who          => {
+      # request keeps the original setter.
+      who => {
         TYPE       => 'INT3',
+        NOTNULL    => 1,
         REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'},
       },
+
+      # Set to NULL when the requestee's account is deleted.
       requestee_id => {
         TYPE       => 'INT3',
-        REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'},
+        REFERENCES => {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'SET NULL'},
       },
       bug_id       => {
         TYPE       => 'INT3',
@@ -776,6 +779,12 @@ use constant ABSTRACT_SCHEMA => {
       flag_activity_who_idx         => ['who', 'flag_when'],
     ],
   },
+
+  # One row: flag changes up to this time are read from bugs_activity, later
+  # ones from flag_activity.
+  # See Bugzilla::FlagActivity->cutoff.
+  flag_activity_migration =>
+    {FIELDS => [cutoff => {TYPE => 'DATETIME', NOTNULL => 1},],},
 
   # "flagtypes" defines the types of flags that can be set.
   flagtypes => {
@@ -1266,7 +1275,9 @@ use constant ABSTRACT_SCHEMA => {
 
   logincookies => {
     FIELDS => [
-      cookie => {TYPE => 'varchar(22)', NOTNULL => 1},
+      # HMAC of the browser cookie, never the cookie itself. See
+      # Bugzilla::Token::hash_login_cookie.
+      cookie => {TYPE => 'varchar(64)', NOTNULL => 1},
       userid => {
         TYPE       => 'INT3',
         NOTNULL    => 1,

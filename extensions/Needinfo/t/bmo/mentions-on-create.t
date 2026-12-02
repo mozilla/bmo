@@ -36,7 +36,7 @@ use Bugzilla::Constants;
 use Bugzilla::FlagType;
 use Bugzilla::Group;
 use Bugzilla::Product;
-use Bugzilla::Token qw(issue_session_token);
+use Bugzilla::Token qw(issue_session_token hash_login_cookie);
 use Bugzilla::User;
 use Bugzilla::User::Setting qw(clear_settings_cache);
 use Bugzilla::Util          qw(generate_random_password);
@@ -125,7 +125,7 @@ my $ua = $t->ua;
 my $cookie = generate_random_password(16);
 $dbh->do(
   'INSERT INTO logincookies (cookie, userid, lastused) VALUES (?, ?, NOW())',
-  undef, $cookie, $admin->id);
+  undef, hash_login_cookie($cookie), $admin->id);
 $ua->cookie_jar->add(
   map {
     Mojo::Cookie::Response->new(
@@ -203,13 +203,12 @@ is_deeply(
 is_deeply(cc_list($bug_id), [$alice->login, $bob->login], '... and CC them');
 
 my ($creation_ts, $flag_when) = $dbh->selectrow_array(
-  "SELECT bugs.creation_ts, bugs_activity.bug_when
+  "SELECT bugs.creation_ts, flag_activity.flag_when
      FROM bugs
-          INNER JOIN bugs_activity ON bugs_activity.bug_id = bugs.bug_id
-          INNER JOIN fielddefs ON fielddefs.id = bugs_activity.fieldid
-    WHERE bugs.bug_id = ? AND fielddefs.name = 'flagtypes.name'
-          AND bugs_activity.added LIKE 'needinfo?%' " . $dbh->sql_limit(1),
-  undef, $bug_id
+          INNER JOIN flag_activity ON flag_activity.bug_id = bugs.bug_id
+    WHERE bugs.bug_id = ? AND flag_activity.type_id = ?
+          AND flag_activity.status = ? " . $dbh->sql_limit(1), undef, $bug_id,
+  $needinfo->id, '?'
 );
 ok($flag_when, 'the needinfo requests are in the bug activity');
 is($flag_when, $creation_ts, '... at the creation time, like form flags');

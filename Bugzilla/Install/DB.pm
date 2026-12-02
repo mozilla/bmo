@@ -738,8 +738,9 @@ sub update_table_definitions {
     {TYPE => 'varchar(22)', NOTNULL => 1, PRIMARYKEY => 1});
 
   # 2015-08-20 dylan@mozilla.com - Bug 1196092
-  $dbh->bz_alter_column('logincookies', 'cookie',
-    {TYPE => 'varchar(22)', NOTNULL => 1});
+  # The cookie column used to be set to varchar(22) here. It now holds an
+  # HMAC of the cookie, and _hash_login_cookies() does that conversion.
+  _hash_login_cookies();
   $dbh->bz_add_index('logincookies', 'logincookies_cookie_idx',
     {TYPE => 'UNIQUE', FIELDS => ['cookie']});
   $dbh->bz_add_column('logincookies', 'id',
@@ -852,8 +853,20 @@ sub update_table_definitions {
   # Before _migrate_flag_state_activity, which copies into this column.
   _add_flag_activity_who();
 
+  # Bug 2085398 - xavier.lhour@gmail.com
+  # After _add_flag_activity_who, which fills the rows without it.
+  _set_flag_activity_who_not_null();
+
+  # Bug 2085398 - xavier.lhour@gmail.com
+  _set_flag_activity_requestee_fk_set_null();
+
   # Bug 1806896 - xavier.lhour@gmail.com
   _migrate_flag_state_activity();
+
+  # Bug 2085398 - xavier.lhour@gmail.com
+  # After _migrate_flag_state_activity, so that flags with copied rows are
+  # skipped.
+  _add_flag_activity_start_rows();
 
   # Bug 2060356 - dkl@mozilla.com
   _remove_duo_recovery_codes();
@@ -4250,6 +4263,34 @@ sub _fix_disable_mail {
   Bugzilla->dbh->do("UPDATE profiles SET disable_mail = 1 WHERE is_enabled = 0");
 }
 
+# logincookies.cookie used to hold the raw browser cookie. Store only its
+# HMAC (see Bugzilla::Token::hash_login_cookie) so that a leaked copy of the
+# table cannot be used to log in. Rows are rewritten in place, so existing
+# browser sessions keep working.
+sub _hash_login_cookies {
+  my $dbh = Bugzilla->dbh;
+  require Bugzilla::Token;
+
+  $dbh->bz_alter_column('logincookies', 'cookie',
+    {TYPE => 'varchar(64)', NOTNULL => 1});
+
+  # A hashed cookie is always 64 hex characters and a raw one is 22, so the
+  # length tells them apart. This keeps the conversion safe to re-run if
+  # checksetup.pl was interrupted part way through. Both forms are ASCII, so
+  # LENGTH (bytes, but portable to SQLite) gives the character count.
+  my $raw_cookies = $dbh->selectcol_arrayref(
+    'SELECT cookie FROM logincookies WHERE LENGTH(cookie) != 64');
+  return unless @$raw_cookies;
+
+  print "Hashing stored login cookies...\n";
+  $dbh->bz_start_transaction();
+  my $sth = $dbh->prepare('UPDATE logincookies SET cookie = ? WHERE cookie = ?');
+  foreach my $cookie (@$raw_cookies) {
+    $sth->execute(Bugzilla::Token::hash_login_cookie($cookie), $cookie);
+  }
+  $dbh->bz_commit_transaction();
+}
+
 sub _add_restrict_ipaddr {
   my $dbh = Bugzilla->dbh;
   return if $dbh->bz_column_info('logincookies', 'restrict_ipaddr');
@@ -4579,8 +4620,46 @@ sub _migrate_flag_state_activity {
   $dbh->bz_drop_table('flag_state_activity');
 }
 
-# Nullable for now: during the rolling deploy, pods still on the previous code
-# insert rows without it. Bug 2085398 makes it NOT NULL once all pods write it.
+# Until 2026-07-29, flag_activity only logged review, feedback and needinfo
+# flags. Other flags last changed before then have no row there, so their next
+# change would show no previous value in history and bugmail. Give each of them
+# a row with its current state, dated at its last change: history and bugmail
+# don't show it, as it is older than the cutoff.
+sub _add_flag_activity_start_rows {
+  my $dbh = Bugzilla->dbh;
+
+  # The cutoff is set at the end, so this runs once, or again if it died.
+  return if $dbh->selectrow_array('SELECT 1 FROM flag_activity_migration');
+
+  my ($max_id) = $dbh->selectrow_array('SELECT MAX(id) FROM flags');
+  $max_id //= 0;
+
+  my $batch_size = 10_000;
+  my $added      = 0;
+  for (my $from = 0; $from < $max_id; $from += $batch_size) {
+    $added += $dbh->do(
+      'INSERT INTO flag_activity
+         (flag_when, type_id, flag_id, setter_id, who, requestee_id, bug_id,
+          attachment_id, status)
+       SELECT COALESCE(modification_date, creation_date), type_id, id,
+              setter_id, setter_id, requestee_id, bug_id, attach_id, status
+         FROM flags
+        WHERE id > ? AND id <= ?
+              AND NOT EXISTS (SELECT 1 FROM flag_activity
+                               WHERE flag_activity.flag_id = flags.id)', undef,
+      $from, $from + $batch_size
+    );
+  }
+  print "Added a flag_activity row for $added flags.\n" if $added > 0;
+
+  # See Bugzilla::FlagActivity->cutoff.
+  $dbh->do(
+    'INSERT INTO flag_activity_migration (cutoff) VALUES (LOCALTIMESTAMP(0))');
+}
+
+# Added nullable: during the rolling deploy, pods still on the previous code
+# inserted rows without it. _set_flag_activity_who_not_null makes it NOT NULL
+# once all pods write it.
 sub _add_flag_activity_who {
   my $dbh = Bugzilla->dbh;
 
@@ -4595,6 +4674,60 @@ sub _add_flag_activity_who {
   # record who made the change: the setter is the best value available. Runs
   # every time, on the index above.
   $dbh->do('UPDATE flag_activity SET who = setter_id WHERE who IS NULL');
+}
+
+# Every pod writes who since bug 2088705 was deployed.
+sub _set_flag_activity_who_not_null {
+  my $dbh = Bugzilla->dbh;
+  return if $dbh->bz_column_info('flag_activity', 'who')->{NOTNULL};
+
+  my $mysql = $dbh->isa('Bugzilla::DB::Mysql');
+
+  # MySQL can't make a column of a foreign key NOT NULL. Drop the key and add
+  # it back right after.
+  $dbh->bz_drop_fk('flag_activity', 'who');
+
+  # Without strict mode, which Bugzilla::DB::Mysql turns off, MySQL copies the
+  # whole table to make the column NOT NULL, blocking flag changes on live pods
+  # meanwhile. _add_flag_activity_who just filled every who, so strict mode has
+  # nothing to refuse.
+  my $sql_mode = $mysql && $dbh->selectrow_array('SELECT @@SESSION.sql_mode');
+  $dbh->do('SET SESSION sql_mode = ?',
+    undef, join(',', grep {length} $sql_mode, 'STRICT_TRANS_TABLES'))
+    if $mysql;
+  $dbh->bz_alter_column(
+    'flag_activity',
+    'who',
+    {
+      TYPE       => 'INT3',
+      NOTNULL    => 1,
+      REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'}
+    }
+  );
+  $dbh->do('SET SESSION sql_mode = ?', undef, $sql_mode) if $mysql;
+
+  # Likewise with foreign_key_checks on to add the key. The values don't need
+  # the check: they were written under this key or copied from setter_id, which
+  # has its own.
+  $dbh->do('SET foreign_key_checks = 0') if $mysql;
+  $dbh->bz_add_fk('flag_activity', 'who',
+    $dbh->bz_fk_info('flag_activity', 'who'));
+  $dbh->do('SET foreign_key_checks = 1') if $mysql;
+}
+
+# The start rows name the requestees of older pending requests. Without this,
+# their accounts couldn't be deleted any more.
+sub _set_flag_activity_requestee_fk_set_null {
+  my $dbh = Bugzilla->dbh;
+  my $fk  = $dbh->bz_fk_info('flag_activity', 'requestee_id');
+  return if !$fk || defined $fk->{DELETE};
+  $fk->{DELETE} = 'SET NULL';
+
+  # As for who above: the values were written under this key already.
+  my $mysql = $dbh->isa('Bugzilla::DB::Mysql');
+  $dbh->do('SET foreign_key_checks = 0') if $mysql;
+  $dbh->bz_alter_fk('flag_activity', 'requestee_id', $fk);
+  $dbh->do('SET foreign_key_checks = 1') if $mysql;
 }
 
 sub _remove_duo_recovery_codes {

@@ -12,11 +12,18 @@ use strict;
 use warnings;
 
 use Bugzilla::Config::Common;
+use Bugzilla::User;
 
 our $sortkey = 1310;
 
 sub get_param_list {
   return (
+    {
+      name    => 'hackbot_user',
+      type    => 't',
+      default => '',
+      checker => \&check_hackbot_user,
+    },
     {name => 'hackbot_runs_enabled', type => 'b', default => 0},
     {
       name    => 'hackbot_api_url',
@@ -32,6 +39,13 @@ sub get_param_list {
       checker => \&check_urlbase
     },
   );
+}
+
+# Empty is valid: it turns the comment metadata integration off.
+sub check_hackbot_user {
+  my ($login) = @_;
+  return '' if $login eq '' || Bugzilla::User::login_to_id($login);
+  return "There is no user named '$login'.";
 }
 
 1;
