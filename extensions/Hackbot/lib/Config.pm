@@ -21,7 +21,7 @@ sub get_param_list {
     {
       name    => 'hackbot_api_url',
       type    => 't',
-      default => '',
+      default => 'https://hackbot-api.moz.tools/',
       checker => \&check_urlbase
     },
     {name => 'hackbot_api_key', type => 'p', default => ''},

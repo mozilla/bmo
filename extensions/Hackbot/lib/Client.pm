@@ -92,7 +92,7 @@ sub _get {
 
   # decode_json expects UTF-8 bytes, so undo only the transfer encoding (gzip)
   # here. Letting LWP also decode the charset would hand decode_json
-  # characters, and any non-ASCII text (e.g. a run's comment) would fail.
+  # characters, and any non-ASCII text (e.g. a requester's name) would fail.
   my $data = eval { decode_json($response->decoded_content(charset => 'none')) };
   if ($@) {
     return {ok => 0, status => $response->code, errmsg => "JSON parse error: $@"};

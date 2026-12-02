@@ -13,8 +13,8 @@ package Bugzilla::Extension::Hackbot::BugRuns;
 #   - for_bug() keeps a per-bug memcached copy of the run list, revalidated
 #     with the API's ETag once the short freshness window has passed.
 #   - The cached copy holds only the trimmed upstream fields (_trim). Display
-#     rows are built on every request (_summarize), so nicknames and the origin
-#     rules are never stale and changing them needs no cache-key bump.
+#     rows are built on every request (_summarize), so changing the origin or
+#     requester rules needs no cache-key bump.
 #
 # The cache is shared by every user who can see the bug. That is safe because
 # the caller checks bug visibility first and the cached data holds nothing
@@ -26,14 +26,13 @@ use warnings;
 
 use Bugzilla;
 use Bugzilla::Logging;
-use Bugzilla::User;
 use Bugzilla::Extension::Hackbot::Client;
 use Bugzilla::Extension::Hackbot::Constants;
 
 # Bump the version when _trim's output gains or loses fields: a 304 reuses
 # the cached runs as they are, so old entries would otherwise lack the new
 # fields until they expire.
-use constant CACHE_KEY_PREFIX => 'hackbot_runs.v1.';
+use constant CACHE_KEY_PREFIX => 'hackbot_runs.v2.';
 
 # Whether the runs table is switched on. Checked by the bug page hook and the
 # API alike, so both honour the same kill switch.
@@ -60,9 +59,7 @@ sub for_bug {
   }
 
   return {ok => 0} if $entry->{error};
-  # Runs often share a requester, so look each email up only once.
-  my %nicks;
-  return {ok => 1, runs => [map { _summarize($_, \%nicks) } @{$entry->{runs}}]};
+  return {ok => 1, runs => [map { _summarize($_) } @{$entry->{runs}}]};
 }
 
 # Fetch from the API, conditionally when the stale copy has an ETag, and store
@@ -121,7 +118,7 @@ sub _trim_all {
   return \@kept;
 }
 
-# Reduce an API RunDoc to the fields the table needs, or undef to drop it.
+# Reduce an API BugRun to the fields the table needs, or undef to drop it.
 sub _trim {
   my ($run, $bug_id) = @_;
 
@@ -131,51 +128,34 @@ sub _trim {
   # Only keep runs that are for this bug. The endpoint is already per bug, but
   # this cache is shared by everyone who can see the bug, so a run for any
   # other bug must never get into it, whatever the API sends back.
-  my $inputs = ref $run->{inputs} eq 'HASH' ? $run->{inputs} : {};
-  return undef unless ($inputs->{bug_id} // '') =~ /^\d+$/;
-  return undef unless $inputs->{bug_id} == $bug_id;
+  return undef unless ($run->{bug_id} // '') =~ /^\d+$/;
+  return undef unless $run->{bug_id} == $bug_id;
 
   my $created_at = $run->{created_at} // '';
   $created_at = undef
     unless $created_at =~ /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?$/;
 
   return {
-    run_id        => lc $run->{run_id},
-    agent         => _string($run->{agent}),
-    status        => _string($run->{status}),
-    created_at    => $created_at,
-    requested_by  => _string($run->{requested_by}),
-    requested_via => _string($run->{requested_via}),
-    dedupe_key    => _string($run->{dedupe_key}),
-    needinfo      => $inputs->{bugzilla_needinfo_flag_id} ? 1 : 0,
-    revision_id   => ($inputs->{revision_id} // '') =~ /^\d+$/
-    ? int($inputs->{revision_id})
+    run_id      => lc $run->{run_id},
+    agent       => _string($run->{agent}),
+    status      => _string($run->{status}),
+    source      => _string($run->{source}),
+    created_at  => $created_at,
+    requester   => _string($run->{requester}),
+    revision_id => ($run->{revision_id} // '') =~ /^\d+$/
+    ? int($run->{revision_id})
     : undef,
   };
 }
 
-# Where a run came from, as a code the JS turns into a label. First match
-# wins: the needinfo flag and dedupe keys identify the trigger precisely,
-# while the service account only says which Hackbot component made the call.
-sub _origin {
-  my ($run)         = @_;
-  my $dedupe_key    = $run->{dedupe_key}    // '';
-  my $requested_via = $run->{requested_via} // '';
-
-  return 'needinfo' if $run->{needinfo};
-  return 'phabricator'
-    if $dedupe_key =~ HACKBOT_PHABRICATOR_DEDUPE_REGEX && $run->{revision_id};
-  return 'followup' if $dedupe_key    =~ HACKBOT_FOLLOWUP_DEDUPE_REGEX;
-  return 'ui'       if $requested_via =~ HACKBOT_UI_ACCOUNT_REGEX;
-  return 'ci'       if $requested_via =~ HACKBOT_CI_ACCOUNT_REGEX;
-  return 'other';
-}
-
 # Build the display row for one trimmed run.
 sub _summarize {
-  my ($run, $nicks) = @_;
+  my ($run) = @_;
 
-  my $origin = _origin($run);
+  # The origin is the run's source as Hackbot records it, as a code the JS
+  # turns into a label.
+  my $origin
+    = HACKBOT_RUN_SOURCES->{$run->{source} // ''} ? $run->{source} : 'other';
 
   return {
     run_id => $run->{run_id},
@@ -187,19 +167,19 @@ sub _summarize {
     created_at => $run->{created_at},
     origin     => $origin,
     revision   => $origin eq 'phabricator' ? $run->{revision_id} : undef,
-    requester  => _requester_nick($run->{requested_by}, $nicks),
+    requester  => _requester_display($run->{requester}),
   };
 }
 
-# The BMO nickname for the requester's email, or undef when the email isn't a
-# BMO account. Only the nick is sent to the browser, never the email.
-# $nicks memoizes lookups, including misses, which the object cache doesn't.
-sub _requester_nick {
-  my ($email, $nicks) = @_;
-  return undef unless $email;
-  return $nicks->{$email} if exists $nicks->{$email};
-  my $user = Bugzilla::User->new({name => $email, cache => 1});
-  return $nicks->{$email} = $user && $user->id ? $user->nick : undef;
+# The requester as shown in the table. Hackbot sends the Google account email
+# for runs started through Google login, or the Bugzilla nickname for runs
+# started from Bugzilla. An email loses its domain so the page can't be
+# harvested for addresses.
+sub _requester_display {
+  my ($requester) = @_;
+  return undef unless defined $requester;
+  $requester =~ s/\@.*\z//s;
+  return length $requester ? $requester : undef;
 }
 
 sub _string {

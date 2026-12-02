@@ -14,13 +14,13 @@ const HackbotRuns = {
     unknown:   { label: "unknown",   cls: "hb-status-pending"   },
   },
 
-  // Labels for the origin codes set by BugRuns::_origin on the server.
+  // Labels for the origin codes set by BugRuns::_summarize on the server.
   ORIGIN_LABELS: {
-    needinfo:    () => "needinfo",
-    phabricator: (run) => `@hackbot on D${run.revision}`,
     ui:          () => "Hackbot UI",
-    ci:          () => "CI failure",
-    followup:    () => "follow-up run",
+    bugzilla:    () => "Bugzilla",
+    phabricator: (run) => run.revision ? `@hackbot on D${run.revision}` : "Phabricator",
+    github:      () => "GitHub",
+    slack:       () => "Slack",
     other:       () => "Hackbot",
   },
 
@@ -45,7 +45,7 @@ const HackbotRuns = {
 
   originText(run) {
     const label = (this.ORIGIN_LABELS[run.origin] || this.ORIGIN_LABELS.other)(run);
-    return run.requester ? `${label} by :${run.requester}` : label;
+    return run.requester ? `${label} by ${run.requester}` : label;
   },
 
   // A relative time ("4 minutes ago") that bug_modal.js keeps up to date via

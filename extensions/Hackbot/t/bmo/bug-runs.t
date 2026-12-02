@@ -23,7 +23,6 @@ use JSON qw(encode_json);
 use Bugzilla;
 BEGIN { Bugzilla->extensions }
 
-use Bugzilla::User;
 use Bugzilla::Extension::Hackbot::BugRuns;
 use Bugzilla::Extension::Hackbot::Client;
 
@@ -34,19 +33,19 @@ my $CACHE_KEY
 
 Bugzilla->params->{hackbot_ui_url} = 'https://hackbot.example.test/';
 
-my $requester = Bugzilla::User->new({name => 'automation@bmo.tld'});
-
+# A BugRun as GET /bugs/{bug_id}/runs returns it.
 sub run_doc {
   my (%over) = @_;
-  my $inputs = delete $over{inputs} // {bug_id => $BUG_ID};
   return {
-    run_id        => '53bbcc6e-014c-487b-b0e8-8a6b7b0ec273',
-    agent         => 'bug-fix',
-    status        => 'running',
-    inputs        => $inputs,
-    requested_by  => undef,
-    requested_via => undef,
-    created_at    => '2026-11-12T16:24:39.123456Z',
+    run_id      => '53bbcc6e-014c-487b-b0e8-8a6b7b0ec273',
+    agent       => 'bug-fix',
+    status      => 'running',
+    source      => undef,
+    bug_id      => $BUG_ID,
+    revision_id => undef,
+    requester   => undef,
+    created_at  => '2026-11-12T16:24:39.123456Z',
+    updated_at  => '2026-11-12T16:25:02.654321Z',
     %over,
   };
 }
@@ -144,16 +143,15 @@ subtest 'client: response without an ETag' => sub {
 };
 
 subtest 'client: UTF-8 response with a charset' => sub {
-  my $comment = "Caf\x{e9} \x{2014} \x{2713}";
-  my $body = encode_json(
-    {runs => [run_doc(inputs => {bug_id => $BUG_ID, comment => $comment})]});
-  my ($client) = client_with(HTTP::Response->new(
+  my $requester = "Caf\x{e9} \x{2014} \x{2713}";
+  my $body      = encode_json({runs => [run_doc(requester => $requester)]});
+  my ($client)  = client_with(HTTP::Response->new(
     200, undef, ['Content-Type' => 'application/json; charset=utf-8'], $body
   ));
 
   my $result = $client->bug_runs($BUG_ID);
   ok($result->{ok}, 'non-ASCII JSON is parsed');
-  is($result->{runs}[0]{inputs}{comment}, $comment, 'text is decoded once');
+  is($result->{runs}[0]{requester}, $requester, 'text is decoded once');
 };
 
 subtest 'client: failures' => sub {
@@ -183,8 +181,9 @@ subtest 'runs are trimmed to valid runs for this bug' => sub {
     runs => [
       run_doc(),
       run_doc(run_id => 'not-a-uuid'),
-      run_doc(inputs => {bug_id => $BUG_ID + 1}),
-      run_doc(inputs => {}),
+      run_doc(bug_id => $BUG_ID + 1),
+      run_doc(bug_id => undef),
+      run_doc(bug_id => 'abc'),
       'not a hash',
     ],
   });
@@ -212,7 +211,7 @@ subtest 'runs are capped at the newest HACKBOT_MAX_RUNS' => sub {
   } 1 .. $max + 5;
 
   # Another bug's run is dropped and does not count towards the cap.
-  unshift @docs, run_doc(inputs => {bug_id => $BUG_ID + 1});
+  unshift @docs, run_doc(bug_id => $BUG_ID + 1);
   my $client = FakeClient->new({ok => 1, runs => \@docs});
 
   my $runs = fetch($client)->{runs};
@@ -227,59 +226,53 @@ subtest 'origin and requester' => sub {
     ok   => 1,
     runs => [
       run_doc(
-        run_id       => '00000000-0000-0000-0000-000000000001',
-        inputs       => {bug_id => $BUG_ID, bugzilla_needinfo_flag_id => 42},
-        requested_by => $requester->login,
+        run_id    => '00000000-0000-0000-0000-000000000001',
+        source    => 'bugzilla',
+        requester => 'some-nick',
       ),
       run_doc(
-        run_id        => '00000000-0000-0000-0000-000000000002',
-        requested_via => 'hackbot-ui-run@some-project.iam.gserviceaccount.com',
-        requested_by  => 'not-a-bmo-user@example.test',
-        status        => 'something-new',
+        run_id    => '00000000-0000-0000-0000-000000000002',
+        source    => 'ui',
+        requester => 'someone@example.test',
+        status    => 'something-new',
       ),
       run_doc(
-        run_id     => '00000000-0000-0000-0000-000000000003',
-        dedupe_key => 'phab-txn:PHID-XACT-DREV-abc123',
-        inputs     => {bug_id => $BUG_ID, revision_id => 218404},
+        run_id      => '00000000-0000-0000-0000-000000000003',
+        source      => 'phabricator',
+        revision_id => 218404,
+      ),
+      run_doc(run_id => '00000000-0000-0000-0000-000000000004', source => 'github'),
+      run_doc(run_id => '00000000-0000-0000-0000-000000000005', source => 'slack'),
+      run_doc(
+        run_id => '00000000-0000-0000-0000-000000000006',
+        source => 'phabricator',                            # no revision_id
       ),
       run_doc(
-        run_id        => '00000000-0000-0000-0000-000000000004',
-        requested_via => 'hackbot-pulse-listener-run@p.iam.gserviceaccount.com',
+        run_id      => '00000000-0000-0000-0000-000000000007',
+        source      => 'something-new',
+        revision_id => 218404,
       ),
-      run_doc(
-        run_id     => '00000000-0000-0000-0000-000000000005',
-        dedupe_key => 'parent-0f6a2c1e-7d1b-4c3e-9a55-2b8e6f1d4c90',
-
-        # Whichever component started it, a follow-up is labelled as one.
-        requested_via => 'hackbot-api@p.iam.gserviceaccount.com',
-      ),
-      run_doc(
-        run_id     => '00000000-0000-0000-0000-000000000006',
-        dedupe_key => 'phab-txn:PHID-XACT-DREV-def456',         # no revision_id
-      ),
-      run_doc(run_id => '00000000-0000-0000-0000-000000000007'),
+      run_doc(run_id => '00000000-0000-0000-0000-000000000008'),    # no source
     ],
   });
 
-  my ($needinfo, $ui, $phab, $ci, $followup, $phab_no_rev, $other)
+  my ($bugzilla, $ui, $phab, $github, $slack, $phab_no_rev, $unknown, $none)
     = @{fetch($client)->{runs}};
-  is($needinfo->{origin},    'needinfo',       'needinfo run');
-  is($needinfo->{requester}, $requester->nick, 'requester shown by nick');
-  is($ui->{origin},          'ui',             'Hackbot UI run');
-  is($ui->{requester},       undef,            'unknown email has no requester');
-  is($ui->{status},          'unknown',        'unrecognized status');
-  is($phab->{origin},        'phabricator',    'Phabricator @hackbot run');
-  is($phab->{revision},      218404,           'with its revision');
-  is($ci->{origin},          'ci',             'CI (pulse listener) run');
-  is($followup->{origin},    'followup',       'follow-up run');
-  is($phab_no_rev->{origin}, 'other', 'Phabricator key without a revision');
-  is($other->{origin},       'other', 'anything else');
-  is($other->{revision},     undef,   'revision only for Phabricator');
-  ok(
-    !grep({ exists $_->{requested_by} || exists $_->{dedupe_key} } $needinfo,
-      $ui, $phab, $ci, $followup, $other),
-    'requester emails and dedupe keys are not exposed'
-  );
+  is($bugzilla->{origin},    'bugzilla',    'Bugzilla run');
+  is($bugzilla->{requester}, 'some-nick',   'nickname shown as is');
+  is($ui->{origin},          'ui',          'Hackbot UI run');
+  is($ui->{requester},       'someone',     'email shown without its domain');
+  is($ui->{status},          'unknown',     'unrecognized status');
+  is($phab->{origin},        'phabricator', 'Phabricator run');
+  is($phab->{revision},      218404,        'with its revision');
+  is($github->{origin},      'github',      'GitHub run');
+  is($slack->{origin},       'slack',       'Slack run');
+  is($phab_no_rev->{origin}, 'phabricator', 'Phabricator run without a revision');
+  is($phab_no_rev->{revision}, undef,       'has no revision');
+  is($unknown->{origin},       'other',     'unrecognized source');
+  is($unknown->{revision},     undef,       'revision only for Phabricator');
+  is($none->{origin},          'other',     'run with no source');
+  is($none->{requester},       undef,       'run with no requester');
 };
 
 SKIP: {
