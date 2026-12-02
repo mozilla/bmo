@@ -11,7 +11,7 @@ use Mojo::Base 'Mojolicious::Plugin';
 
 use Bugzilla::Constants;
 use Bugzilla::Logging;
-use Bugzilla::WebService::Constants;
+use Bugzilla::API::V1::Constants;
 
 my $EXCEPTION_HELPER;
 

@@ -17,8 +17,8 @@ use Bugzilla;
 use Bugzilla::Error;
 use Bugzilla::Logging;
 use Bugzilla::Util qw(datetime_from email_filter truncate_string);
-use Bugzilla::WebService::Constants;
-use Bugzilla::WebService::Wants;
+use Bugzilla::API::V1::Constants;
+use Bugzilla::API::V1::Wants;
 
 use MIME::Base64 qw(encode_base64);
 use PerlX::Maybe qw(maybe);
@@ -379,12 +379,12 @@ sub datetime_format_inbound {
 }
 
 # The include_fields/exclude_fields of the request as a
-# Bugzilla::WebService::Wants object, built once per request.
+# Bugzilla::API::V1::Wants object, built once per request.
 sub wants_object {
   my $cache = Bugzilla->request_cache;
   return $cache->{filter_wants_object} //= do {
     my $params = Bugzilla->input_params;
-    Bugzilla::WebService::Wants->new(
+    Bugzilla::API::V1::Wants->new(
       cache                => $cache->{filter_wants} ||= {},
       maybe include_fields => $params->{include_fields},
       maybe exclude_fields => $params->{exclude_fields},
@@ -746,5 +746,5 @@ can't be parsed.
 
 =head2 wants_object
 
-Returns a L<Bugzilla::WebService::Wants> object for the C<include_fields> and
+Returns a L<Bugzilla::API::V1::Wants> object for the C<include_fields> and
 C<exclude_fields> of the current request, built once per request.
