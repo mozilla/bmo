@@ -211,14 +211,6 @@ sub SETTINGS {
   ];
 }
 
-# Settings that used to be defined in SETTINGS and must be deleted, along
-# with any user choices for them, from existing installations.
-use constant OBSOLETE_SETTINGS => (
-
-  # 2026-11-29 -- Bug 2099092
-  'api_key_only',
-);
-
 use constant SYSTEM_GROUPS => (
   {name => 'admin',        description => 'Administrators'},
   {name => 'tweakparams',  description => 'Can change Parameters'},
@@ -322,9 +314,8 @@ sub update_settings {
     add_setting($params);
   }
 
-  foreach my $name (OBSOLETE_SETTINGS) {
-    remove_setting($name);
-  }
+  # 2026-11-29 -- Bug 2099092
+  remove_setting('api_key_only');
 }
 
 sub update_system_groups {
@@ -596,11 +587,6 @@ issues after the database is completely set up and configured.
 
 Contains information about Settings, used by L</update_settings()>.
 
-=item C<OBSOLETE_SETTINGS>
-
-Names of Settings that are no longer used. L</update_settings()> deletes
-them, along with any user choices for them.
-
 =back
 
 =head1 SUBROUTINES
@@ -609,8 +595,8 @@ them, along with any user choices for them.
 
 =item C<update_settings()>
 
-Description: Adds and updates Settings for users, and removes any
-             listed in L</OBSOLETE_SETTINGS>.
+Description: Adds and updates Settings for users, and removes
+             obsolete ones along with any user choices for them.
 
 Params:      none
 
