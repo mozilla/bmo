@@ -197,12 +197,6 @@ sub SETTINGS {
       category => 'Reviews and Needinfo'
     },
     {
-      name     => 'api_key_only',
-      options  => ['on', 'off'],
-      default  => 'off',
-      category => 'API'
-    },
-    {
       name     => 'autosize_comments',
       options  => ['on', 'off'],
       default  => 'on',
@@ -319,6 +313,9 @@ sub update_settings {
   foreach my $params (@settings) {
     add_setting($params);
   }
+
+  # 2026-11-29 -- Bug 2099092
+  remove_setting('api_key_only');
 }
 
 sub update_system_groups {
@@ -598,7 +595,8 @@ Contains information about Settings, used by L</update_settings()>.
 
 =item C<update_settings()>
 
-Description: Adds and updates Settings for users.
+Description: Adds and updates Settings for users, and removes
+             obsolete ones along with any user choices for them.
 
 Params:      none
 
