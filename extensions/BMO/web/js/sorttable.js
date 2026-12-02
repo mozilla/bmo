@@ -135,13 +135,6 @@ sorttable = {
             headrow[i].sorttable_columnindex = column_index;
             headrow[i].table = table;
 
-            // If the header contains a link, clear the href.
-            for (var k=0; k<headrow[i].childNodes.length; k++) {
-                if (headrow[i].childNodes[k].tagName == 'A') {
-                  headrow[i].childNodes[k].href = "javascript:void(0);";
-                }
-            }
-
             dean_addEvent(headrow[i], "click", sorttable._on_column_header_clicked);
 
         } // inner for (var i=0; i<headrow.length; i++)
@@ -260,6 +253,8 @@ sorttable = {
    * @param evt: the event that triggered this callback
    */
   _on_column_header_clicked: function(evt) {
+      // A link in the header must not navigate, the click only sorts.
+      evt.preventDefault();
 
       // The table is already sorted by this column. Just reverse it.
       if (sorttable._check_already_sorted(this))
