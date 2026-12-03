@@ -6,4 +6,10 @@
   # defined by the Mozilla Public License, v. 2.0.
   #%]
 
-[% style_urls.push('extensions/Hackbot/web/styles/hackbot.css') %]
+[%
+  style_urls.push('extensions/Hackbot/web/styles/hackbot.css');
+  IF hackbot_runs;
+    style_urls.push('extensions/Hackbot/web/style/hackbot_runs.css');
+    javascript_urls.push('extensions/Hackbot/web/js/hackbot_runs.js');
+  END;
+%]

@@ -17,17 +17,31 @@ use Bugzilla::User;
 our $sortkey = 1310;
 
 sub get_param_list {
-  my ($class) = @_;
-
-  return ({
-    name    => 'hackbot_user',
-    type    => 't',
-    default => '',
-    checker => \&check_hackbot_user,
-  });
+  return (
+    {
+      name    => 'hackbot_user',
+      type    => 't',
+      default => '',
+      checker => \&check_hackbot_user,
+    },
+    {name => 'hackbot_runs_enabled', type => 'b', default => 0},
+    {
+      name    => 'hackbot_api_url',
+      type    => 't',
+      default => 'https://hackbot-api.moz.tools/',
+      checker => \&check_urlbase
+    },
+    {name => 'hackbot_api_key', type => 'p', default => ''},
+    {
+      name    => 'hackbot_ui_url',
+      type    => 't',
+      default => 'https://hackbot.moz.tools/',
+      checker => \&check_urlbase
+    },
+  );
 }
 
-# Empty is valid: it turns the extension off.
+# Empty is valid: it turns the comment metadata integration off.
 sub check_hackbot_user {
   my ($login) = @_;
   return '' if $login eq '' || Bugzilla::User::login_to_id($login);
