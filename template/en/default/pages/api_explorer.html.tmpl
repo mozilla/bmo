@@ -1,0 +1,50 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[%# Swagger UI for the REST API, rendered by
+  # Bugzilla::App::Controller::Docs::api_explorer. js/api-explorer.js mounts
+  # it on #api-explorer from the spec at data-spec-url.
+  #%]
+
+[% PROCESS global/variables.none.tmpl %]
+
+[% INCLUDE global/header.html.tmpl
+  title           = "REST API Explorer"
+  style_urls      = ['skins/standard/docs.css', 'js/lib/swagger-ui/swagger-ui.css',
+                     'skins/standard/api-explorer.css']
+  javascript_urls = ['js/lib/swagger-ui/swagger-ui-bundle.js', 'js/api-explorer.js']
+%]
+
+<div class="docs-page">
+  <nav class="docs-breadcrumb">
+    <a href="[% docs_urlbase FILTER html %]index.md">Documentation Home</a>
+    &rsaquo;
+    <a href="[% docs_urlbase FILTER html %]api/index.md">REST API</a>
+  </nav>
+  <div class="docs-content">
+    <h1>REST API Explorer</h1>
+    <blockquote class="docs-alert docs-alert-warning">
+      <p class="docs-alert-title">Warning</p>
+      <p>
+        <strong>Try it out</strong> sends real requests to this [% terms.Bugzilla %].
+        Once you authorize with an API key, they act as you and can change
+        [%+ terms.bugs %], components and other data.
+      </p>
+    </blockquote>
+    <p>
+      The machine-readable description is at
+      <a href="[% spec_url FILTER html %]">[% spec_url FILTER html %]</a>.
+      Not every endpoint is described yet; see the
+      <a href="[% docs_urlbase FILTER html %]api/index.md">REST API documentation</a>
+      for the rest.
+    </p>
+  </div>
+  <div id="api-explorer" data-spec-url="[% spec_url FILTER html %]"></div>
+</div>
+
+[% INCLUDE global/footer.html.tmpl %]

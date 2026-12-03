@@ -20,6 +20,7 @@ use Bugzilla;
 use Bugzilla::Constants;
 use Bugzilla::Group;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(PRIVATE_BUG_USER);
 use QA::REST::Util qw(api_headers rest_get_url);
 
@@ -35,7 +36,7 @@ my $priv_user       = $config->{PRIVATE_BUG_USER . '_user_login'};
 my $disabled        = $config->{'disabled_user_login'};
 my $disabled_match  = substr($disabled, 0, length($disabled) - 1);
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 my @tests = (

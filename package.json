@@ -17,6 +17,11 @@
     "jquery-datetimepicker": "2.5.21",
     "jquery-ui-dist": "1.13.3",
     "mermaid": "12.3.0",
-    "prismjs": "1.30.0"
+    "prismjs": "1.30.0",
+    "swagger-ui-dist": "5.36.0"
+  },
+  "//scarfSettings": "swagger-ui-dist depends on @scarf/scarf, whose postinstall script reports install analytics. Opt out for every install of this package (local, Docker, CI).",
+  "scarfSettings": {
+    "enabled": false
   }
 }

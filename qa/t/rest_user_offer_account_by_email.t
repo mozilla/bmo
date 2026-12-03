@@ -18,6 +18,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config random_string);
+use QA::OpenAPI qw(validate_responses);
 
 use Mojo::JSON ();
 use Test::Mojo;
@@ -33,7 +34,7 @@ sub new_login {
   return 'requested_' . random_string() . '@webservice.test';
 }
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # Allow 1 redirect max
 $t->ua->max_redirects(1);

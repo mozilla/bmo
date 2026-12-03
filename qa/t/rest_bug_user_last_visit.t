@@ -12,6 +12,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util  qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(create_bug_fields PRIVATE_BUG_USER);
 
 use Mojo::JSON qw(encode_json);
@@ -22,7 +23,7 @@ my $config  = get_config();
 my $api_key = $config->{editbugs_user_api_key};
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 ### Setup: create two bugs to record visits against

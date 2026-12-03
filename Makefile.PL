@@ -106,6 +106,7 @@ my %requires = (
   'URI'                                 => '1.55',
   'URI::Escape::XS'                     => '0.14',
   'version'                             => '0.87',
+  'YAML::XS'                            => '0.67',
 );
 
 my %build_requires = ('ExtUtils::MakeMaker' => '7.22',);

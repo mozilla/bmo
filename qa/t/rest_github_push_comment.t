@@ -14,6 +14,7 @@ use Bugzilla;
 
 use Mojo::JSON qw(encode_json false);
 use QA::Util qw(get_config generate_payload_signature);
+use QA::OpenAPI qw(validate_responses);
 use Test::Mojo;
 use Test::More;
 
@@ -28,7 +29,7 @@ my $secret  = $config->{github_automation_user_api_key};
 my $comment_trailer
   = "\n\n(via GitHub webhook, authenticated as $config->{github_automation_user_login})";
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # Create a new test bug for linking to PR
 my $new_bug = {

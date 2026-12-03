@@ -15,6 +15,7 @@ use Mojo::Loader qw( find_modules );
 use Module::Runtime qw(require_module);
 use Try::Tiny;
 
+use Bugzilla::API::OpenAPI qw(build_spec);
 use Bugzilla::Constants;
 use Bugzilla::Logging;
 use Bugzilla::API::V1::Util qw(set_rest_cors_headers);
@@ -42,6 +43,9 @@ sub setup_routes {
 
   # Set the usage mode for all routes under /rest
   my $rest_routes = $r->under('/rest' => \&_prepare_rest_request);
+
+  # The OpenAPI description of the routes registered below
+  $rest_routes->get('/openapi.json')->to('API#openapi');
 
   # Standard API support
   foreach my $version (SUPPORTED_VERSIONS) {
@@ -75,6 +79,17 @@ sub setup_routes {
   {
     $base->any('/*resource' => {resource => ''})->to(cb => \&_invalid_resource);
   }
+}
+
+sub openapi {
+  my ($c) = @_;
+  Bugzilla->usage_mode(USAGE_MODE_MOJO_REST);
+
+  # Routes and fragments only change with the code, so build the spec once
+  # per process.
+  my $cache = Bugzilla->process_cache;
+  $cache->{openapi_spec} //= build_spec($c->app);
+  return $c->render(json => $cache->{openapi_spec});
 }
 
 sub _invalid_resource {

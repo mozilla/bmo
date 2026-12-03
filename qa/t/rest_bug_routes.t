@@ -21,6 +21,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util       qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::REST::Util qw(api_headers);
 
 use Test::Mojo;
@@ -30,7 +31,7 @@ my $config  = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 my $headers = api_headers($config->{admin_user_api_key});
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 # Permissive mode returns the bugs it can, and a fault for each other id.

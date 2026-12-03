@@ -63,6 +63,11 @@ const TARGETS = {
   'lib/prism.js': prismBundle,
   'lib/mermaid.min.js': 'mermaid/dist/mermaid.min.js',
   'lib/md5.min.js': 'blueimp-md5/js/md5.min.js',
+  'lib/swagger-ui/swagger-ui-bundle.js': 'swagger-ui-dist/swagger-ui-bundle.js',
+  'lib/swagger-ui/swagger-ui-bundle.js.map': 'swagger-ui-dist/swagger-ui-bundle.js.map',
+  'lib/swagger-ui/swagger-ui.css': 'swagger-ui-dist/swagger-ui.css',
+  'lib/swagger-ui/swagger-ui.css.map': 'swagger-ui-dist/swagger-ui.css.map',
+  'lib/swagger-ui/LICENSE': 'swagger-ui-dist/LICENSE',
   'jquery/jquery-min.js': 'jquery/dist/jquery.min.js',
 
   'jquery/ui/jquery-ui-min.js': 'jquery-ui-dist/jquery-ui.min.js',

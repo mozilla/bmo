@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use Bugzilla::Constants qw(USER_PASSWORD_MIN_LENGTH);
 use QA::Util qw(get_config random_string);
+use QA::OpenAPI qw(validate_responses);
 
 use Test::Mojo;
 use Test::More;
@@ -40,7 +41,7 @@ sub new_login {
 my $config = get_config();
 my $url    = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 my @tests = (

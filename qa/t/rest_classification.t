@@ -17,6 +17,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use Bugzilla::Constants;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 
 use Test::Mojo;
 use Test::More;
@@ -26,7 +27,7 @@ my $admin_api_key     = $config->{admin_user_api_key};
 my $non_admin_api_key = $config->{unprivileged_user_api_key};
 my $url               = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # Admins can always access classifications, even when they are disabled.
 $t->get_ok(

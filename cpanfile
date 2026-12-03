@@ -123,6 +123,7 @@ requires 'URI::Escape::XS', '0.14';
 requires 'Unicode::GCString';
 requires 'XML::Simple';
 requires 'XML::Twig';
+requires 'YAML::XS', '0.67';
 requires 'perl', '5.034000';
 requires 'version', '0.87';
 recommends 'Safe', '2.30';
