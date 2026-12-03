@@ -7,7 +7,7 @@
 # defined by the Mozilla Public License, v. 2.0.
 
 # The API Keys preferences create a key with the scopes ticked, and list the
-# scopes of each key.
+# scopes of each key, also when the user confirms the creation with MFA.
 
 use strict;
 use warnings;
@@ -27,8 +27,10 @@ use Bugzilla::Test::MockDB;
 use Bugzilla::Test::MockParams (mail_delivery_method => 'None');
 use Bugzilla::Test::Util qw(create_user);
 
+use Auth::GoogleAuth;
 use Bugzilla;
 use Bugzilla::App ();
+use Bugzilla::MFA;
 use Bugzilla::Token qw(hash_login_cookie);
 use Bugzilla::User::APIKey;
 use Bugzilla::Util qw(generate_random_password);
@@ -36,21 +38,49 @@ use Bugzilla::Util qw(generate_random_password);
 use Test2::V0;
 use Test::Mojo;
 
-my $dbh  = Bugzilla->dbh;
-my $user = create_user('prefs-scopes@bmo.test', '*');
+# MFA properties and the data of the verification token are stored with
+# MySQL's ON DUPLICATE KEY UPDATE, which the SQLite test database does not
+# support (see t/app-user-mfa.t), so keep them in hashes instead.
+my (%props, %token_data);
+my $mfa_mock = mock 'Bugzilla::MFA' => (
+  override => [
+    property_get         => sub { $props{$_[0]->{user}->id}{$_[1]} },
+    property_set         => sub { $props{$_[0]->{user}->id}{$_[1]} = $_[2] },
+    property_delete      => sub { delete $props{$_[0]->{user}->id}{$_[1]} },
+    set_token_extra_data => sub { $token_data{$_[0]} = $_[1] },
+    get_token_extra_data => sub { $token_data{$_[0]} },
+  ]
+);
 
-my $cookie = generate_random_password(16);
-$dbh->do(
-  'INSERT INTO logincookies (cookie, userid, lastused) VALUES (?, ?, NOW())',
-  undef, hash_login_cookie($cookie), $user->id);
-my $login
-  = {Cookie => "Bugzilla_login=${\$user->id}; Bugzilla_logincookie=$cookie"};
+my $dbh = Bugzilla->dbh;
+
+# Logs a new user in, and returns the user and its Cookie header.
+sub login {
+  my ($email) = @_;
+  my $user   = create_user($email, '*');
+  my $cookie = generate_random_password(16);
+  $dbh->do(
+    'INSERT INTO logincookies (cookie, userid, lastused) VALUES (?, ?, NOW())',
+    undef, hash_login_cookie($cookie), $user->id);
+  return ($user, "Bugzilla_login=${\$user->id}; Bugzilla_logincookie=$cookie");
+}
+
+# Every account is created before the first request (see t/app-user-whoami.t).
+my ($user,     $cookie)     = login('prefs-scopes@bmo.test');
+my ($mfa_user, $mfa_cookie) = login('prefs-scopes-mfa@bmo.test');
+Bugzilla->set_user(Bugzilla::User->super_user);
+$mfa_user->set_mfa('TOTP');
+$mfa_user->update();
+Bugzilla->set_user(Bugzilla::User->new);
+my $secret = 'abcdefghijklmnop';
+$props{$mfa_user->id} = {secret => $secret};
 
 my $t = Test::Mojo->new('Bugzilla::App');
 
 # Creates a key with these scopes ticked, and returns it.
 sub create_key {
   my (@scopes) = @_;
+  my $login = {Cookie => $cookie};
   $t->get_ok('/userprefs.cgi?tab=apikey' => $login)
     ->status_is(200)
     ->element_exists('input[name="new_scope"][value="bug.read"]',
@@ -69,9 +99,14 @@ sub create_key {
     }
   )->status_is(200)->content_like(qr/Your new API key is/);
 
+  return last_key($user);
+}
+
+sub last_key {
+  my ($owner) = @_;
   my $id
     = $dbh->selectrow_array('SELECT MAX(id) FROM user_api_keys WHERE user_id = ?',
-    undef, $user->id);
+    undef, $owner->id) // return undef;
   return Bugzilla::User::APIKey->new($id);
 }
 
@@ -80,5 +115,35 @@ is($key->scopes, [qw(bug.read bug.alias)], 'the key has the scopes ticked');
 $t->content_like(qr/bug\.read, bug\.alias/, 'and the page lists them');
 
 is(create_key()->scopes, [], 'a key with none ticked has no scope');
+
+# With MFA, the scopes wait in the verification token until the code is given.
+my $login = {Cookie => $mfa_cookie};
+$t->get_ok('/userprefs.cgi?tab=apikey' => $login)->status_is(200);
+my ($token) = $t->tx->res->body =~ /name="token" value="([^"]+)"/;
+$t->post_ok(
+  '/userprefs.cgi' => $login,
+  form             => {
+    tab             => 'apikey',
+    dosave          => 1,
+    token           => $token,
+    new_key         => 1,
+    new_description => 'mfa',
+    new_scope       => [qw(comment.read comment.write)],
+  }
+)->status_is(200)->content_like(qr/requires verification/);
+my ($mfa_token) = $t->tx->res->body =~ /data-token="([^"]+)"/;
+ok($mfa_token, 'the user is asked for a code');
+is(last_key($mfa_user), undef, 'and no key is created yet');
+
+$t->post_ok(
+  '/userprefs.cgi' =>
+    {Cookie => "$mfa_cookie; mfa_verification_token=$mfa_token"},
+  form => {tab => 'apikey', code => Auth::GoogleAuth->new({secret => $secret})->code}
+)->status_is(200)->content_like(qr/Your new API key is/);
+is(
+  last_key($mfa_user)->scopes,
+  [qw(comment.read comment.write)],
+  'the key created after the code has the scopes ticked'
+);
 
 done_testing;
