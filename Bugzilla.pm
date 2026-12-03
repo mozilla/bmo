@@ -13,7 +13,7 @@ use warnings;
 
 use Bugzilla::Logging;
 
-our $VERSION = '20261124.1';
+our $VERSION = '20261202.1';
 
 use Bugzilla::Auth;
 use Bugzilla::Auth::Persist::Cookie;
