@@ -105,6 +105,11 @@
         <button type="button" role="none" id="attachments-add-btn" class="secondary">Attach New File</button>
       </a>
     [% END %]
+    [% IF user.id && active_attachments %]
+      <a href="[% basepath FILTER none %]attachment.cgi?bugid=[% bug.id FILTER uri %]&amp;action=zip" id="attachments-zip-link">
+        <button type="button" role="none" id="attachments-zip-btn" class="secondary">Download All (ZIP)</button>
+      </a>
+    [% END %]
     [% IF external_attachments_total %]
       <button type="button" id="attachments-external-btn" class="secondary">Show External</button>
     [% END %]

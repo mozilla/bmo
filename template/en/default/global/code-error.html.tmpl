@@ -50,6 +50,11 @@
     [% END %]
     It also must not contain any illegal characters.
 
+  [% ELSIF error == "attachment_zip_failed" %]
+    [% title = "ZIP Creation Failed" %]
+    The attachments could not be packed into a ZIP file:
+    [% zip_error FILTER html %]
+
   [% ELSIF error == "authres_unhandled" %]
     The result value of [% value FILTER html %] was not handled by
     the login code.

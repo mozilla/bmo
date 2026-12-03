@@ -1,0 +1,107 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#
+# This Source Code Form is "Incompatible With Secondary Licenses", as
+# defined by the Mozilla Public License, v. 2.0.
+
+package Bugzilla::Attachment::Zip;
+
+use 5.10.1;
+use strict;
+use warnings;
+
+use Bugzilla::Attachment;
+use Bugzilla::Error;
+use Bugzilla::Util qw(datetime_from);
+
+use Encode            qw(encode);
+use IO::Compress::Zip qw($ZipError);
+use List::Util        qw(sum0);
+
+# Returns the attachments of $bug the current user may download as a ZIP:
+# those get_attachments_by_bug lets them see, minus obsolete and deleted
+# ones. The caller must already have checked that the user can see $bug
+# (Bugzilla::Bug->check does).
+sub attachments_for_bug {
+  my ($class, $bug) = @_;
+  my $attachments
+    = Bugzilla::Attachment->get_attachments_by_bug($bug, {exclude_obsolete => 1});
+  return [grep { $_->datasize } @$attachments];
+}
+
+# Throws a user error unless there is something to download and its total
+# size is within the attachment_zip_max_size param (in kilobytes). Runs on
+# datasize alone, so no attachment data is fetched from storage for a
+# request that will be refused.
+sub check_size {
+  my ($class, $attachments) = @_;
+  @$attachments || ThrowUserError('attachment_zip_empty');
+
+  my $max_size   = Bugzilla->params->{attachment_zip_max_size} * 1024;
+  my $total_size = sum0(map { $_->datasize } @$attachments);
+  if ($total_size > $max_size) {
+    ThrowUserError('attachment_zip_too_large',
+      {total_size => $total_size, max_size => $max_size});
+  }
+  return;
+}
+
+# Returns the bytes of a ZIP file holding $attachments. Each member is named
+# "<attach_id>-<filename>", so two attachments with the same filename do not
+# overwrite each other when the archive is extracted.
+sub build {
+  my ($class, $attachments) = @_;
+  my $output = '';
+  my $zip;
+
+  foreach my $attachment (@$attachments) {
+
+    # Efs marks the name as UTF-8 but does not encode it, so encode it here.
+    my %member = (
+      Name => encode('UTF-8', $class->member_name($attachment)),
+      Time => datetime_from($attachment->attached)->epoch,
+      Efs  => 1,
+    );
+
+    # IO::Compress::Zip takes the first member's header from new() and each
+    # later one from newStream().
+    my $ok
+      = $zip
+      ? $zip->newStream(%member)
+      : ($zip = IO::Compress::Zip->new(\$output, %member));
+    $ok && $zip->print($attachment->data)
+      or ThrowCodeError('attachment_zip_failed', {zip_error => $ZipError});
+  }
+  $zip && $zip->close()
+    or ThrowCodeError('attachment_zip_failed', {zip_error => $ZipError});
+
+  return \$output;
+}
+
+# The name of $attachment inside the ZIP. Path separators, drive letters and
+# control characters become "_", so no name can make an extractor write
+# outside its target directory.
+sub member_name {
+  my ($class, $attachment) = @_;
+  my $filename = $attachment->filename // '';
+  $filename =~ s/[\x00-\x1f\x7f\/\\:]/_/g;
+  $filename = 'attachment' if $filename =~ /^\.*$/;
+  return $attachment->id . '-' . $filename;
+}
+
+1;
+
+__END__
+
+=head1 NAME
+
+Bugzilla::Attachment::Zip - Download all of a bug's attachments as a ZIP
+
+=head1 SYNOPSIS
+
+  my $bug         = Bugzilla::Bug->check({id => $bug_id});
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($bug);
+  Bugzilla::Attachment::Zip->check_size($attachments);
+  my $zip_ref     = Bugzilla::Attachment::Zip->build($attachments);
+

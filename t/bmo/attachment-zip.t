@@ -1,0 +1,331 @@
+#!/usr/bin/env perl
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#
+# This Source Code Form is "Incompatible With Secondary Licenses", as
+# defined by the Mozilla Public License, v. 2.0.
+
+# Downloading all of a bug's attachments as one ZIP (attachment.cgi
+# action=zip, Bugzilla::Attachment::Zip): which attachments each user gets,
+# the attachment_zip_max_size cap, and what the ZIP holds.
+
+use 5.10.1;
+use strict;
+use warnings;
+use utf8;
+use lib qw(. lib local/lib/perl5);
+use Test::More;
+
+use Bugzilla;
+use Bugzilla::Attachment;
+use Bugzilla::Attachment::Zip;
+use Bugzilla::Bug;
+use Bugzilla::Constants;
+use Bugzilla::Group;
+use Bugzilla::Test::Util  qw(create_bug create_group create_user);
+use Encode                qw(decode);
+use IO::Uncompress::Unzip qw($UnzipError);
+use Mojo::UserAgent;
+BEGIN { Bugzilla->extensions }
+
+Bugzilla->usage_mode(USAGE_MODE_TEST);
+Bugzilla->error_mode(ERROR_MODE_DIE);
+
+my $dbh   = Bugzilla->dbh;
+my $admin = Bugzilla::User->check({id => 1});
+Bugzilla->set_user($admin);
+
+# Real passwords, so the HTTP tests at the end can log in as these users.
+my $PASSWORD = 'attachzip.correct.horse.BATTERY';
+my $insider  = create_user('attachzip-insider@mozilla.example',  $PASSWORD);
+my $attacher = create_user('attachzip-attacher@mozilla.example', $PASSWORD);
+my $outsider = create_user('attachzip-outsider@mozilla.example', $PASSWORD);
+
+# The insider group is the site's own, so the web server the HTTP tests at
+# the end talk to agrees on who is an insider.
+my $insiders = Bugzilla::Group->new({name => Bugzilla->params->{insidergroup}});
+plan skip_all => 'insidergroup param must name a group' unless $insiders;
+$dbh->do('INSERT IGNORE INTO user_group_map (user_id, group_id) VALUES (?, ?)',
+  undef, $insider->id, $insiders->id);
+my $secure = group_with('attachzip-secure', $insider, $attacher);
+
+###############################################################################
+# Helpers
+###############################################################################
+
+# A bug group of our own with the given members. Reused on a rerun against
+# the same DB. The members are fresh users, so their group membership isn't
+# read before it is set.
+sub group_with {
+  my ($name, @members) = @_;
+  my $group = Bugzilla::Group->new({name => $name});
+  return $group if $group;
+  $group = create_group($name, isbuggroup => 1);
+  $dbh->do('INSERT INTO user_group_map (user_id, group_id) VALUES (?, ?)',
+    undef, $_->id, $group->id)
+    for @members;
+  return $group;
+}
+
+# A public bug, or one in $group when given. The group is set straight in the
+# DB, since a group of our own has no group controls on the product.
+sub new_bug {
+  my ($group) = @_;
+  my $bug = create_bug(
+    short_desc  => 'Attachment ZIP test',
+    bug_type    => 'defect',
+    comment     => 'Attachment ZIP test',
+    assigned_to => 'nobody@mozilla.org',
+  );
+  if ($group) {
+    $dbh->do('INSERT INTO bug_group_map (bug_id, group_id) VALUES (?, ?)',
+      undef, $bug->id, $group->id);
+  }
+  return Bugzilla::Bug->new($bug->id);
+}
+
+# Attaches $data to $bug as $submitter. isprivate, isobsolete and a deleted
+# (zero) size are set straight in the DB: the point here is reading them,
+# not the rules for setting them.
+sub attach {
+  my ($bug, $submitter, $filename, $data, %flags) = @_;
+  Bugzilla->set_user($submitter);
+  my $attachment = Bugzilla::Attachment->create({
+    bug         => $bug,
+    data        => $data,
+    description => $filename,
+    filename    => $filename,
+    ispatch     => 0,
+    isprivate   => 0,
+    mimetype    => 'application/octet-stream',
+  });
+  Bugzilla->set_user($admin);
+  my %set = (
+    private  => 'isprivate = 1',
+    obsolete => 'isobsolete = 1',
+    deleted  => 'attach_size = 0',
+  );
+  $dbh->do("UPDATE attachments SET $set{$_} WHERE attach_id = ?",
+    undef, $attachment->id)
+    for grep { $flags{$_} } sort keys %set;
+  return $attachment->id;
+}
+
+# The ids of the attachments $user would get in the ZIP of $bug.
+sub zip_ids_for {
+  my ($user, $bug) = @_;
+  Bugzilla->set_user(Bugzilla::User->new($user->id));
+  my $ids
+    = [map { $_->id } @{Bugzilla::Attachment::Zip->attachments_for_bug($bug)}];
+  Bugzilla->set_user($admin);
+  return [sort { $a <=> $b } @$ids];
+}
+
+# name => data of every member of the ZIP in $zip_ref.
+sub unzip_members {
+  my ($zip_ref) = @_;
+  my $unzip = IO::Uncompress::Unzip->new($zip_ref) or die "unzip: $UnzipError";
+  my %members;
+  my $status = 1;
+  while ($status > 0) {
+    my $name = decode('UTF-8', $unzip->getHeaderInfo->{Name});
+    local $/;
+    $members{$name} = <$unzip> // '';
+    $status = $unzip->nextStream;
+  }
+  die "unzip: $UnzipError" if $status < 0;
+  return \%members;
+}
+
+# The error $code dies with, or undef if it doesn't.
+sub error_of {
+  my ($code) = @_;
+  return eval { $code->(); 1 } ? undef : $@;
+}
+
+###############################################################################
+# Which attachments each user gets
+###############################################################################
+
+my $bug        = new_bug();
+my $public_id  = attach($bug, $admin, 'public.txt',  "public\n");
+my $private_id = attach($bug, $admin, 'private.txt', "private\n", private => 1);
+my $own_id     = attach($bug, $attacher, 'own.txt',  "own\n",     private => 1);
+attach($bug, $admin, 'obsolete.txt', "old\n",  obsolete => 1);
+attach($bug, $admin, 'deleted.txt',  "gone\n", deleted  => 1);
+
+my $secure_bug = new_bug($secure);
+my $secret_id  = attach($secure_bug, $admin, 'secret.txt', "secret\n");
+
+is_deeply(
+  zip_ids_for($insider, $bug),
+  [$public_id, $private_id, $own_id],
+  'insider gets public and private attachments, not obsolete or deleted ones'
+);
+is_deeply(zip_ids_for($outsider, $bug),
+  [$public_id], 'non-insider gets public attachments only');
+is_deeply(
+  zip_ids_for($attacher, $bug),
+  [$public_id, $own_id],
+  'non-insider also gets private attachments they attached'
+);
+
+# attachment.cgi checks the bug with Bugzilla::Bug->check before asking for
+# its attachments; a user who cannot see the bug gets nothing.
+{
+  Bugzilla->set_user(Bugzilla::User->new($outsider->id));
+  ok(
+    !eval { Bugzilla::Bug->check({id => $secure_bug->id}); 1 },
+    'user outside the bug group cannot load the bug'
+  );
+  Bugzilla->set_user(Bugzilla::User->new($attacher->id));
+  ok(eval { Bugzilla::Bug->check({id => $secure_bug->id}); 1 },
+    'user in the bug group can');
+  Bugzilla->set_user($admin);
+}
+
+###############################################################################
+# Size cap
+###############################################################################
+
+{
+  my $check_size_of = sub {
+    my ($bug) = @_;
+    return error_of(sub {
+      Bugzilla::Attachment::Zip->check_size(
+        Bugzilla::Attachment::Zip->attachments_for_bug($bug));
+    });
+  };
+  local Bugzilla->params->{attachment_zip_max_size} = 1;
+
+  is($check_size_of->($bug), undef, 'within the cap: no error');
+
+  my $big = new_bug();
+  attach($big, $admin, 'big.bin', 'x' x 2048);
+  like($check_size_of->($big),
+    qr/2\.00 KB/, 'over the cap: attachment_zip_too_large');
+
+  like(
+    $check_size_of->(new_bug()),
+    qr/no attachments you can download/,
+    'no attachments: attachment_zip_empty'
+  );
+}
+
+###############################################################################
+# ZIP contents
+###############################################################################
+
+{
+  my $dupes   = new_bug();
+  my $first   = attach($dupes, $admin, 'poc.html',   "<p>one</p>\n");
+  my $second  = attach($dupes, $admin, 'poc.html',   "<p>two</p>\n");
+  my $unicode = attach($dupes, $admin, 'résumé.txt', "unicode\n");
+  my $binary  = attach($dupes, $admin, 'blob.bin',   "\x00\xff\x01\xfe");
+
+  my $members = unzip_members(Bugzilla::Attachment::Zip->build(
+    Bugzilla::Attachment::Zip->attachments_for_bug($dupes)
+  ));
+
+  is_deeply(
+    $members,
+    {
+      "$first-poc.html"     => "<p>one</p>\n",
+      "$second-poc.html"    => "<p>two</p>\n",
+      "$unicode-résumé.txt" => "unicode\n",
+      "$binary-blob.bin"    => "\x00\xff\x01\xfe",
+    },
+    'one member per attachment, named by id, with its exact data'
+  );
+}
+
+###############################################################################
+# Member names cannot escape the extraction directory
+###############################################################################
+
+{
+  my %cases = (
+    'evil.txt'      => 'evil.txt',
+    '..'            => 'attachment',
+    ''              => 'attachment',
+    "a\x00b\nc.txt" => 'a_b_c.txt',
+    'C:evil.txt'    => 'C_evil.txt',
+    'dir\\evil.txt' => 'dir_evil.txt',
+    '../../evil'    => '.._.._evil',
+  );
+  foreach my $filename (sort keys %cases) {
+    my $label = $filename =~ s/([^ -~])/sprintf('\\x%02x', ord $1)/ger;
+    my $fake  = bless {attach_id => 7, filename => $filename},
+      'Bugzilla::Attachment';
+    is(Bugzilla::Attachment::Zip->member_name($fake),
+      "7-$cases{$filename}", "member name for '$label'");
+  }
+}
+
+###############################################################################
+# attachment.cgi?action=zip over HTTP, against the server test_bmo starts
+###############################################################################
+
+SKIP: {
+  skip 'BZ_BASE_URL is not set: no web server to test against', 1
+    unless $ENV{BZ_BASE_URL};
+
+  # A user agent logged in as $user, or anonymous without one.
+  my $agent_for = sub {
+    my ($user) = @_;
+    my $ua = Mojo::UserAgent->new(max_redirects => 0);
+    return $ua unless $user;
+    my $form  = $ua->get("$ENV{BZ_BASE_URL}index.cgi?GoAheadAndLogIn=1")->result;
+    my $token = $form->dom->at('input[name="Bugzilla_login_token"]')->attr('value');
+    $ua->post(
+      "$ENV{BZ_BASE_URL}index.cgi" => form => {
+        Bugzilla_login       => $user->login,
+        Bugzilla_password    => $PASSWORD,
+        Bugzilla_login_token => $token,
+        GoAheadAndLogIn      => 'Log In',
+      }
+    );
+    return $ua;
+  };
+  my $zip_of = sub {
+    my ($ua, $bug) = @_;
+    return $ua->get("$ENV{BZ_BASE_URL}attachment.cgi?action=zip&bugid=" . $bug->id)
+      ->result;
+  };
+
+  my $res = $zip_of->($agent_for->($outsider), $bug);
+  is($res->code,                  200, 'outsider: ZIP of a public bug is served');
+  is($res->headers->content_type, 'application/zip', 'as application/zip');
+  like(
+    $res->headers->content_disposition,
+    qr/^attachment; filename="bug-\d+-attachments\.zip"$/,
+    'as a download, never inline'
+  );
+  is($res->headers->header('X-Content-Type-Options'), 'nosniff', 'nosniff');
+  is_deeply([sort keys %{unzip_members(\$res->body)}],
+    ["$public_id-public.txt"],
+    'outsider: only the public attachment is in the ZIP');
+
+  $res = $zip_of->($agent_for->($insider), $bug);
+  is_deeply(
+    [sort keys %{unzip_members(\$res->body)}],
+    [sort "$public_id-public.txt", "$private_id-private.txt", "$own_id-own.txt"],
+    'insider: public and private attachments are in the ZIP'
+  );
+
+  $res = $zip_of->($agent_for->($outsider), $secure_bug);
+  isnt($res->headers->content_type // '',
+    'application/zip', 'outsider: no ZIP of a bug they cannot see');
+  unlike($res->body, qr/secret/, 'and no attachment data leaks');
+
+  $res = $zip_of->($agent_for->($attacher), $secure_bug);
+  is_deeply([sort keys %{unzip_members(\$res->body)}],
+    ["$secret_id-secret.txt"], 'bug group member: ZIP of the bug they can see');
+
+  $res = $zip_of->($agent_for->(), $bug);
+  isnt($res->headers->content_type // '',
+    'application/zip', 'anonymous: no ZIP, login is required');
+}
+
+done_testing;
