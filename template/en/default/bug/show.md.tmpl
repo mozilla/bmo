@@ -51,7 +51,7 @@
 Error: [% bug.error %]
     [% RETURN %]
   [% END %]
-# [% terms.Bug %] [%+ bug.bug_id %] - [% bug.short_desc FILTER strip_control_chars %]
+# [% terms.Bug %] [%+ bug.bug_id %][% IF displayfields.short_desc %] - [% bug.short_desc FILTER strip_control_chars %][% END %]
 
 [%+ urlbase %]show_bug.cgi?id=[% bug.bug_id %]
   [% details = [] %]
@@ -66,7 +66,7 @@ Error: [% bug.error %]
 
 [%+ details.join("\n") %]
   [% END %]
-  [% flags = PROCESS flag_list obj = bug indent = '' %]
+  [% flags = PROCESS flag_list obj = bug %]
   [% IF flags.length %]
 
 ## Flags
@@ -95,7 +95,11 @@ Error: [% bug.error %]
 
 ### Comment [% comment.count %] - [% PROCESS user_name u = comment.author %] - [% comment.creation_ts FILTER time("%Y-%m-%d %T %z") %][% " (private)" IF comment.is_private %]
 
-[%+ comment.body_full FILTER strip_control_chars %]
+      [%# Only Markdown comments are rendered as Markdown on the bug page
+        # (see renderMarkdown in Bugzilla/Template.pm); any other comment
+        # becomes an indented code block so its text stays literal. %]
+[%+ comment.body_full FILTER strip_control_chars
+      FILTER indent(comment.is_markdown && Param('use_markdown') ? 0 : 4) %]
     [% END %]
   [% END %]
 [% END %]
@@ -140,7 +144,9 @@ Error: [% bug.error %]
   [% END %]
 [% END %]
 
-[%# Flags of a bug or attachment, one list item per flag. %]
+[%# Flags of a bug or attachment, one list item per flag. Callers that nest
+  # the list indent it after capturing it, since TRIM strips leading space
+  # from a captured block. %]
 [% BLOCK flag_list %]
   [% RETURN UNLESS displayfields.flag %]
   [% items = [] %]
@@ -148,10 +154,10 @@ Error: [% bug.error %]
     [% setter = PROCESS user_name u = flag.setter %]
     [% IF flag.status == '?' && flag.requestee %]
       [% requestee = PROCESS user_name u = flag.requestee %]
-      [% items.push(indent _ "- " _ flag.type.name _ "? requested from "
+      [% items.push("- " _ flag.type.name _ "? requested from "
                     _ requestee _ " by " _ setter) %]
     [% ELSE %]
-      [% items.push(indent _ "- " _ flag.type.name _ flag.status
+      [% items.push("- " _ flag.type.name _ flag.status
                     _ " by " _ setter) %]
     [% END %]
   [% END %]
@@ -164,9 +170,9 @@ Error: [% bug.error %]
   [% notes = [] %]
   [% notes.push("obsolete") IF a.isobsolete %]
   [% notes.push("private") IF a.isprivate %]
-  [% flags = PROCESS flag_list obj = a indent = '  ' %]
+  [% flags = PROCESS flag_list obj = a %]
 - [Attachment [% a.id %]]([% urlbase %]attachment.cgi?id=[% a.id %]): [% a.description FILTER strip_control_chars %] ([% a.filename %], [% a.contenttype %]) by [% attacher %] on [% a.attached FILTER time("%Y-%m-%d %T %z") %][% " (" _ notes.join(", ") _ ")" IF notes.size %]
   [% IF flags.length %]
-[%+ flags %]
+[%+ flags FILTER indent(2) %]
   [% END %]
 [% END %]

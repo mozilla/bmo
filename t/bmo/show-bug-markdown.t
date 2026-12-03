@@ -80,8 +80,25 @@ like($md, qr/^## Comments$/m,                 'export has a comments section');
 like($md, qr/^### Comment 0 - /m,             'export has the first comment');
 like($md, qr/first comment of the markdown export/,
   'export includes public comment text');
+
+# use_markdown is off on the test server, so comments stay literal text.
+like(
+  $md,
+  qr/^    The first comment of the markdown export test bug$/m,
+  'non-markdown comments are exported as indented code blocks'
+);
 unlike($md, qr/private note about the export/,
   'export leaves out private comments for logged out users');
 unlike($md, qr/\@/, 'export hides email domains from logged out users');
+
+my $filtered
+  = mojo_user_agent()
+  ->get(
+  "$ENV{BZ_BASE_URL}show_bug.cgi?id=$bug_id&ctype=md&excludefield=short_desc")
+  ->result->text;
+like($filtered, qr/^# Bug $bug_id$/m,
+  'excluding short_desc leaves the summary out of the heading');
+unlike($filtered, qr/Markdown export test bug/,
+  'excluding short_desc leaves the summary out of the export');
 
 done_testing;
