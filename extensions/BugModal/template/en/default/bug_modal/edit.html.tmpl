@@ -56,6 +56,9 @@
   # External" button is still rendered (and the rows remain reachable) when
   # every external attachment happens to be obsolete.
   external_attachments_total = 0;
+  # downloadable_attachments matches what attachment.cgi?action=zip serves:
+  # active attachments whose data has not been deleted.
+  downloadable_attachments = 0;
 
   attachment_hide_types = {};
   IF Param('attachment_hide_content_types');
@@ -74,6 +77,9 @@
       obsolete_attachments = obsolete_attachments + 1;
     ELSE;
       active_attachments = active_attachments + 1;
+      IF attachment.datasize;
+        downloadable_attachments = downloadable_attachments + 1;
+      END;
       IF is_external;
         external_attachments = external_attachments + 1;
       END;
@@ -1442,6 +1448,7 @@
         obsolete_attachments = obsolete_attachments
         external_attachments = external_attachments
         external_attachments_total = external_attachments_total
+        downloadable_attachments = downloadable_attachments
         attachment_hide_types = attachment_hide_types
     %]
   [% END %]

@@ -224,9 +224,8 @@ is_deeply(
   my $unicode = attach($dupes, $admin, 'résumé.txt', "unicode\n");
   my $binary  = attach($dupes, $admin, 'blob.bin',   "\x00\xff\x01\xfe");
 
-  my $members = unzip_members(Bugzilla::Attachment::Zip->build(
-    Bugzilla::Attachment::Zip->attachments_for_bug($dupes)
-  ));
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($dupes);
+  my $members     = unzip_members(Bugzilla::Attachment::Zip->build($attachments));
 
   is_deeply(
     $members,
@@ -238,6 +237,8 @@ is_deeply(
     },
     'one member per attachment, named by id, with its exact data'
   );
+  ok(!grep({ defined $_->{data} } @$attachments),
+    'building the ZIP leaves no attachment data cached in memory');
 }
 
 ###############################################################################
@@ -253,6 +254,7 @@ is_deeply(
     'C:evil.txt'    => 'C_evil.txt',
     'dir\\evil.txt' => 'dir_evil.txt',
     '../../evil'    => '.._.._evil',
+    'a<b>c"d|e?f*g' => 'a_b_c_d_e_f_g',
   );
   foreach my $filename (sort keys %cases) {
     my $label = $filename =~ s/([^ -~])/sprintf('\\x%02x', ord $1)/ger;
@@ -261,6 +263,16 @@ is_deeply(
     is(Bugzilla::Attachment::Zip->member_name($fake),
       "7-$cases{$filename}", "member name for '$label'");
   }
+
+  # Attachment filenames may be 100 characters, which can be 400 UTF-8 bytes.
+  my $long = bless {attach_id => 7, filename => ('界' x 99) . '.txt'},
+    'Bugzilla::Attachment';
+  my $name = Bugzilla::Attachment::Zip->member_name($long);
+  ok(
+    length(Encode::encode('UTF-8', $name)) <= 255,
+    'a long multibyte name fits in 255 bytes'
+  );
+  like($name, qr/^7-界+\.txt$/, 'and keeps its id and extension');
 }
 
 ###############################################################################
@@ -326,6 +338,25 @@ SKIP: {
   $res = $zip_of->($agent_for->(), $bug);
   isnt($res->headers->content_type // '',
     'application/zip', 'anonymous: no ZIP, login is required');
+
+  # The button is shown only when the ZIP would hold something.
+  my $deleted_only = new_bug();
+  attach($deleted_only, $admin, 'gone.txt', "gone\n", deleted => 1);
+  my $ua         = $agent_for->($outsider);
+  my $zip_button = sub {
+    my ($bug) = @_;
+    return $ua->get("$ENV{BZ_BASE_URL}show_bug.cgi?id=" . $bug->id)
+      ->result->dom->at('#attachments-zip-btn');
+  };
+  my $button = $zip_button->($bug);
+  ok($button, 'button shown on a bug with attachments');
+  like(
+    $button ? $button->attr('data-href') : '',
+    qr{attachment\.cgi\?bugid=@{[$bug->id]}&action=zip$},
+    'and it points at the ZIP of that bug'
+  );
+  ok(!$zip_button->($deleted_only),
+    'no button when the only active attachment is deleted');
 }
 
 done_testing;

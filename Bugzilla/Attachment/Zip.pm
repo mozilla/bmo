@@ -19,6 +19,9 @@ use Encode            qw(encode);
 use IO::Compress::Zip qw($ZipError);
 use List::Util        qw(sum0);
 
+# Most filesystems cap one file name at 255 bytes.
+use constant MAX_NAME_BYTES => 255;
+
 # Returns the attachments of $bug the current user may download as a ZIP:
 # those get_attachments_by_bug lets them see, minus obsolete and deleted
 # ones. The caller must already have checked that the user can see $bug
@@ -70,7 +73,10 @@ sub build {
       = $zip
       ? $zip->newStream(%member)
       : ($zip = IO::Compress::Zip->new(\$output, %member));
-    $ok && $zip->print($attachment->data)
+
+    # Read through the storage, not $attachment->data, which would keep every
+    # attachment's data cached in memory alongside the ZIP until the request ends.
+    $ok && $zip->print($attachment->current_storage->get_data)
       or ThrowCodeError('attachment_zip_failed', {zip_error => $ZipError});
   }
   $zip && $zip->close()
@@ -79,15 +85,21 @@ sub build {
   return \$output;
 }
 
-# The name of $attachment inside the ZIP. Path separators, drive letters and
-# control characters become "_", so no name can make an extractor write
-# outside its target directory.
+# The name of $attachment inside the ZIP. Path separators and drive letters
+# become "_", so no name can make an extractor write outside its target
+# directory, and so do control characters and the other characters Windows
+# does not allow in a file name. Names too long for a filesystem lose the
+# end of their stem, keeping the extension.
 sub member_name {
   my ($class, $attachment) = @_;
   my $filename = $attachment->filename // '';
-  $filename =~ s/[\x00-\x1f\x7f\/\\:]/_/g;
+  $filename =~ s/[\x00-\x1f\x7f<>:"\/\\|?*]/_/g;
   $filename = 'attachment' if $filename =~ /^\.*$/;
-  return $attachment->id . '-' . $filename;
+
+  my ($stem, $extension)
+    = ($attachment->id . '-' . $filename) =~ /^(.*?)((?:\.[^.]{1,16})?)$/s;
+  chop $stem while length(encode('UTF-8', $stem . $extension)) > MAX_NAME_BYTES;
+  return $stem . $extension;
 }
 
 1;
