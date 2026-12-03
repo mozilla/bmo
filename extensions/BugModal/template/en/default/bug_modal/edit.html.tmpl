@@ -241,6 +241,9 @@
         <li role="presentation">
           <a href="[% basepath FILTER none %]show_bug.cgi?ctype=xml&amp;id=[% bug.id FILTER uri %]" role="menuitem" tabindex="-1">XML</a>
         </li>
+        <li role="presentation">
+          <a href="[% basepath FILTER none %]show_bug.cgi?ctype=md&amp;id=[% bug.id FILTER uri %]" role="menuitem" tabindex="-1">Markdown</a>
+        </li>
       </ul>
     </div>
     [% IF user.id %]
