@@ -1,0 +1,172 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[%# Markdown export of one or more bugs (show_bug.cgi?ctype=md).
+  #
+  # Whitespace matters here: the template engine runs with PRE_CHOMP, which
+  # eats the newline before every directive. Lines that only hold logic
+  # therefore vanish from the output, and lists are built as arrays and
+  # joined so that blank lines between Markdown blocks stay predictable.
+  # A directive preceded only by whitespace needs the "+" chomp flag on its
+  # opening tag to keep that space.
+  #
+  # Visibility follows bug/show.xml.tmpl: private comments and attachments
+  # are shown to insiders only, emails go through FILTER email so logged
+  # out users never see full addresses, and displayfields (built by
+  # show_bug.cgi from the field/excludefield parameters) is honoured.
+  #%]
+
+[% PROCESS "global/field-descs.none.tmpl" %]
+
+[% detail_fields = [
+     'alias', 'bug_type', 'bug_status', 'resolution', 'dup_id',
+     'product', 'component', 'version', 'rep_platform', 'op_sys',
+     'priority', 'bug_severity', 'target_milestone',
+     'reporter', 'assigned_to', 'qa_contact',
+     'keywords', 'status_whiteboard', 'bug_file_loc',
+     'dependson', 'blocked', 'regressed_by', 'regresses', 'see_also',
+     'creation_ts', 'delta_ts',
+   ] %]
+[% bug_list_fields = { dependson => 1, blocked => 1,
+                       regressed_by => 1, regresses => 1 } %]
+[% user_fields = { reporter => 1, assigned_to => 1, qa_contact => 1 } %]
+[% time_fields = { creation_ts => 1, delta_ts => 1 } %]
+
+[% bug_docs = [] %]
+[% FOREACH bug = bugs %]
+  [% doc = PROCESS bug_doc %]
+  [% bug_docs.push(doc) %]
+[% END %]
+[%+ bug_docs.join("\n\n---\n\n") %]
+
+[% BLOCK bug_doc %]
+  [% IF bug.error %]
+# [% terms.Bug %] [%+ bug.bug_id %]
+
+Error: [% bug.error %]
+    [% RETURN %]
+  [% END %]
+# [% terms.Bug %] [%+ bug.bug_id %] - [% bug.short_desc FILTER strip_control_chars %]
+
+[%+ urlbase %]show_bug.cgi?id=[% bug.bug_id %]
+  [% details = [] %]
+  [% FOREACH field = detail_fields %]
+    [% NEXT UNLESS displayfields.$field %]
+    [% value = PROCESS field_value %]
+    [% details.push("- **" _ field_descs.$field _ ":** " _ value) IF value.length %]
+  [% END %]
+  [% IF details.size %]
+
+## Details
+
+[%+ details.join("\n") %]
+  [% END %]
+  [% flags = PROCESS flag_list obj = bug indent = '' %]
+  [% IF flags.length %]
+
+## Flags
+
+[%+ flags %]
+  [% END %]
+  [% IF displayfields.attachment %]
+    [% attachments = [] %]
+    [% FOREACH a = bug.attachments %]
+      [% NEXT IF a.isprivate && !user.is_insider %]
+      [% item = PROCESS attachment_item %]
+      [% attachments.push(item) %]
+    [% END %]
+    [% IF attachments.size %]
+
+## Attachments
+
+[%+ attachments.join("\n") %]
+    [% END %]
+  [% END %]
+  [% IF displayfields.long_desc %]
+
+## Comments
+    [% FOREACH comment = bug.comments %]
+      [% NEXT IF comment.is_private && !user.is_insider %]
+
+### Comment [% comment.count %] - [% PROCESS user_name u = comment.author %] - [% comment.creation_ts FILTER time("%Y-%m-%d %T %z") %][% " (private)" IF comment.is_private %]
+
+[%+ comment.body_full FILTER strip_control_chars %]
+    [% END %]
+  [% END %]
+[% END %]
+
+[%# The value of one detail field, as Markdown; empty when unset. %]
+[% BLOCK field_value %]
+  [% IF user_fields.$field %]
+    [% PROCESS user_name u = bug.$field %]
+  [% ELSIF time_fields.$field %]
+    [% bug.$field FILTER time("%Y-%m-%d %T %z") %]
+  [% ELSIF bug_list_fields.$field %]
+    [% links = [] %]
+    [% FOREACH id = bug.$field %]
+      [% link = PROCESS bug_link %]
+      [% links.push(link) %]
+    [% END %]
+    [% links.join(", ") %]
+  [% ELSIF field == 'dup_id' %]
+    [% PROCESS bug_link id = bug.dup_id IF bug.dup_id %]
+  [% ELSIF field == 'see_also' %]
+    [% names = [] %]
+    [% FOREACH sa = bug.see_also %]
+      [% names.push(sa.name) %]
+    [% END %]
+    [% names.join(", ") %]
+  [% ELSE %]
+    [% bug.$field FILTER strip_control_chars %]
+  [% END %]
+[% END %]
+
+[% BLOCK bug_link %]
+  [[% terms.Bug %] [%+ id %]]([% urlbase %]show_bug.cgi?id=[% id %])
+[% END %]
+
+[%# "Real Name (email)", with the email hidden from logged out users. %]
+[% BLOCK user_name %]
+  [% RETURN UNLESS u.id %]
+  [% IF u.name %]
+    [% u.name %] ([% u.login FILTER email %])
+  [% ELSE %]
+    [% u.login FILTER email %]
+  [% END %]
+[% END %]
+
+[%# Flags of a bug or attachment, one list item per flag. %]
+[% BLOCK flag_list %]
+  [% RETURN UNLESS displayfields.flag %]
+  [% items = [] %]
+  [% FOREACH flag = obj.flags %]
+    [% setter = PROCESS user_name u = flag.setter %]
+    [% IF flag.status == '?' && flag.requestee %]
+      [% requestee = PROCESS user_name u = flag.requestee %]
+      [% items.push(indent _ "- " _ flag.type.name _ "? requested from "
+                    _ requestee _ " by " _ setter) %]
+    [% ELSE %]
+      [% items.push(indent _ "- " _ flag.type.name _ flag.status
+                    _ " by " _ setter) %]
+    [% END %]
+  [% END %]
+  [% items.join("\n") %]
+[% END %]
+
+[%# One attachment as a list item, with its flags nested beneath it. %]
+[% BLOCK attachment_item %]
+  [% attacher = PROCESS user_name u = a.attacher %]
+  [% notes = [] %]
+  [% notes.push("obsolete") IF a.isobsolete %]
+  [% notes.push("private") IF a.isprivate %]
+  [% flags = PROCESS flag_list obj = a indent = '  ' %]
+- [Attachment [% a.id %]]([% urlbase %]attachment.cgi?id=[% a.id %]): [% a.description FILTER strip_control_chars %] ([% a.filename %], [% a.contenttype %]) by [% attacher %] on [% a.attached FILTER time("%Y-%m-%d %T %z") %][% " (" _ notes.join(", ") _ ")" IF notes.size %]
+  [% IF flags.length %]
+[%+ flags %]
+  [% END %]
+[% END %]
