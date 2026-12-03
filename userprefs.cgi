@@ -864,8 +864,9 @@ sub DoApiKey {
   my $user = Bugzilla->user;
 
   my $api_keys = Bugzilla::User::APIKey->match({user_id => $user->id});
-  $vars->{api_keys} = $api_keys;
-  $vars->{any_revoked} = grep { $_->revoked } @$api_keys;
+  $vars->{api_keys}         = $api_keys;
+  $vars->{any_revoked}      = grep { $_->revoked } @$api_keys;
+  $vars->{available_scopes} = Bugzilla::User::APIKey->ALL_SCOPES;
 }
 
 sub SaveApiKey {
@@ -919,6 +920,7 @@ sub SaveApiKey {
   if ($cgi->param('new_key')) {
     my $description = $cgi->param('new_description');
     my $webhook     = $cgi->param('new_key_webhook') ? 1 : 0;
+    my @scopes      = $cgi->param('new_scope');
     if ($user->mfa) {
       push @mfa_events,
         {
@@ -926,10 +928,11 @@ sub SaveApiKey {
         reason      => 'creating an API key',
         description => $description,
         webhook     => $webhook,
+        scopes      => \@scopes,
         };
     }
     else {
-      $vars->{new_key} = _create_api_key($description, $webhook);
+      $vars->{new_key} = _create_api_key($description, $webhook, \@scopes);
     }
   }
 
@@ -959,7 +962,8 @@ sub MfaApiKey {
 
   foreach my $action (@{$event->{actions}}) {
     if ($action->{type} eq 'create') {
-      $vars->{new_key} = _create_api_key($action->{description}, $action->{webhook});
+      $vars->{new_key} = _create_api_key($action->{description}, $action->{webhook},
+        $action->{scopes});
     }
 
     elsif ($action->{type} eq 'update') {
@@ -1042,7 +1046,7 @@ sub SaveReminders {
 }
 
 sub _create_api_key {
-  my ($description, $webhook) = @_;
+  my ($description, $webhook, $scopes) = @_;
   my $user = Bugzilla->user;
 
   # Only a member of github-webhook-bot can sign webhooks, so only one can
@@ -1051,6 +1055,7 @@ sub _create_api_key {
     user_id     => $user->id,
     description => $description,
     webhook     => $webhook && $user->in_group('github-webhook-bot') ? 1 : 0,
+    scopes      => $scopes,
   });
 
   Bugzilla->log_user_request(undef, undef, 'api-key-create');
