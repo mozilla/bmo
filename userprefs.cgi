@@ -260,7 +260,6 @@ sub SaveSettings {
 
   my $settings     = $user->settings;
   my @setting_list = keys %$settings;
-  my $mfa_event    = undef;
 
   foreach my $name (@setting_list) {
     next if !($settings->{$name}->{'is_enabled'});
@@ -268,66 +267,20 @@ sub SaveSettings {
     next unless defined $value;
     my $setting = new Bugzilla::User::Setting($name);
 
-    if (
-         $name eq 'api_key_only'
-      && $user->mfa
-      && ($value eq 'off'
-        || ($value eq 'api_key_only-isdefault' && $setting->{default_value} eq 'off'))
-      )
-    {
-      $mfa_event = {};
-    }
-
     if ($value eq "${name}-isdefault") {
       if (!$settings->{$name}->{'is_default'}) {
-        if ($mfa_event) {
-          $mfa_event->{reset} = 1;
-        }
-        else {
-          $settings->{$name}->reset_to_default;
-        }
+        $settings->{$name}->reset_to_default;
       }
     }
     else {
       $setting->validate_value($value);
-      if ($name eq 'api_key_only' && $mfa_event) {
-        $mfa_event->{set} = $value;
-      }
-      else {
-        $settings->{$name}->set($value);
-      }
+      $settings->{$name}->set($value);
     }
   }
 
   Bugzilla::Hook::process('settings_after_update');
 
   $vars->{'settings'} = $user->settings(1);
-  clear_settings_cache($user->id);
-
-  if ($mfa_event) {
-    $mfa_event->{reason} = 'Disabling API key authentication requirements';
-    $mfa_event->{postback}
-      = {action => 'userprefs.cgi', fields => {tab => 'settings',},};
-    $user->mfa_provider->verify_prompt($mfa_event);
-  }
-}
-
-sub MfaSettings {
-  my $mfa_token = shift;
-  my $user      = Bugzilla->user;
-  return unless $user->mfa;
-
-  my $event = $user->mfa_provider->verify_token($mfa_token);
-
-  my $settings = $user->settings;
-  if ($event->{reset}) {
-    $settings->{api_key_only}->reset_to_default();
-  }
-  elsif (my $value = $event->{set}) {
-    $settings->{api_key_only}->set($value);
-  }
-
-  $vars->{settings} = $user->settings(1);
   clear_settings_cache($user->id);
 }
 
@@ -794,9 +747,6 @@ sub SaveMFAupdate {
     $user->set_mfa($mfa);
     $user->mfa_provider->enrolled();
     Bugzilla->request_cache->{mfa_warning} = 0;
-    my $settings = Bugzilla->user->settings;
-    $settings->{api_key_only}->set('on');
-    clear_settings_cache(Bugzilla->user->id);
 
     $user->set_mfa_required_date(undef); # Clear requirement date if set
 
@@ -1169,8 +1119,7 @@ SWITCH: for ($current_tab_name) {
     last SWITCH;
   };
   /^settings$/ && do {
-    MfaSettings($mfa_token) if $mfa_token;
-    SaveSettings()          if $save_changes;
+    SaveSettings() if $save_changes;
     DoSettings();
     last SWITCH;
   };
