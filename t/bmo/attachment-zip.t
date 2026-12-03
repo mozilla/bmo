@@ -171,6 +171,16 @@ is_deeply(
   'non-insider also gets private attachments they attached'
 );
 
+# Privacy is checked again on the loaded rows, so an attachment made private
+# after get_attachments_by_bug picked its ids is still left out.
+{
+  no warnings 'redefine';
+  local *Bugzilla::Attachment::get_attachments_by_bug
+    = sub { Bugzilla::Attachment->new_from_list([$public_id, $private_id]) };
+  is_deeply(zip_ids_for($outsider, $bug),
+    [$public_id], 'private rows are dropped even when the id query let them in');
+}
+
 # attachment.cgi checks the bug with Bugzilla::Bug->check before asking for
 # its attachments; a user who cannot see the bug gets nothing.
 {
@@ -210,6 +220,31 @@ is_deeply(
     $check_size_of->(new_bug()),
     qr/no attachments you can download/,
     'no attachments: attachment_zip_empty'
+  );
+
+  # datasize can be smaller than the bytes in storage, so build holds the
+  # bytes it reads to the cap too.
+  my $understated    = new_bug();
+  my $understated_id = attach($understated, $admin, 'big.bin', 'x' x 2048);
+  $dbh->do('UPDATE attachments SET attach_size = 10 WHERE attach_id = ?',
+    undef, $understated_id);
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($understated);
+  is($check_size_of->($understated), undef, 'understated size passes check_size');
+  like(error_of(sub { Bugzilla::Attachment::Zip->build($attachments) }),
+    qr/2\.00 KB/, 'but build stops once the bytes read pass the cap');
+}
+
+# Data that is gone by the time the ZIP is built is an error, not an empty
+# member.
+{
+  my $vanished    = new_bug();
+  my $vanished_id = attach($vanished, $admin, 'vanished.txt', "here\n");
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($vanished);
+  $attachments->[0]->current_storage->remove_data;
+  like(
+    error_of(sub { Bugzilla::Attachment::Zip->build($attachments) }),
+    qr/attachment $vanished_id could not be read/,
+    'missing data: attachment_zip_missing_data'
   );
 }
 
@@ -255,6 +290,9 @@ is_deeply(
     'dir\\evil.txt' => 'dir_evil.txt',
     '../../evil'    => '.._.._evil',
     'a<b>c"d|e?f*g' => 'a_b_c_d_e_f_g',
+    'report.txt.'   => 'report.txt',
+    'notes . . '    => 'notes',
+    '. .'           => 'attachment',
   );
   foreach my $filename (sort keys %cases) {
     my $label = $filename =~ s/([^ -~])/sprintf('\\x%02x', ord $1)/ger;
@@ -273,6 +311,16 @@ is_deeply(
     'a long multibyte name fits in 255 bytes'
   );
   like($name, qr/^7-界+\.txt$/, 'and keeps its id and extension');
+
+  # Cut short exactly at a space, with no extension to keep: 2 bytes of
+  # "7-", 252 of 界, then the space would end the name.
+  my $cut = bless {attach_id => 7, filename => ('界' x 84) . ' ' . ('x' x 20)},
+    'Bugzilla::Attachment';
+  is(
+    Bugzilla::Attachment::Zip->member_name($cut),
+    '7-' . ('界' x 84),
+    'shortening does not leave a trailing space'
+  );
 }
 
 ###############################################################################

@@ -28,9 +28,19 @@ use constant MAX_NAME_BYTES => 255;
 # (Bugzilla::Bug->check does).
 sub attachments_for_bug {
   my ($class, $bug) = @_;
+  my $user = Bugzilla->user;
   my $attachments
     = Bugzilla::Attachment->get_attachments_by_bug($bug, {exclude_obsolete => 1});
-  return [grep { $_->datasize } @$attachments];
+
+  # get_attachments_by_bug checks privacy on the ids and then loads the rows
+  # in a second query, so check it again on the rows as loaded, as the bug
+  # page does.
+  return [
+    grep {
+      $_->datasize
+        && (!$_->isprivate || $user->is_insider || $_->attacher->id == $user->id)
+    } @$attachments
+  ];
 }
 
 # Throws a user error unless there is something to download and its total
@@ -41,8 +51,15 @@ sub check_size {
   my ($class, $attachments) = @_;
   @$attachments || ThrowUserError('attachment_zip_empty');
 
-  my $max_size   = Bugzilla->params->{attachment_zip_max_size} * 1024;
-  my $total_size = sum0(map { $_->datasize } @$attachments);
+  $class->_check_limit(sum0(map { $_->datasize } @$attachments));
+  return;
+}
+
+# Throws a user error if $total_size bytes is over the attachment_zip_max_size
+# param (in kilobytes).
+sub _check_limit {
+  my ($class, $total_size) = @_;
+  my $max_size = Bugzilla->params->{attachment_zip_max_size} * 1024;
   if ($total_size > $max_size) {
     ThrowUserError('attachment_zip_too_large',
       {total_size => $total_size, max_size => $max_size});
@@ -53,12 +70,28 @@ sub check_size {
 # Returns the bytes of a ZIP file holding $attachments. Each member is named
 # "<attach_id>-<filename>", so two attachments with the same filename do not
 # overwrite each other when the archive is extracted.
+#
+# check_size works from datasize, which can differ from the bytes in storage
+# (it counts characters for pasted text), so the bytes actually read are
+# held to the same limit here.
 sub build {
   my ($class, $attachments) = @_;
-  my $output = '';
+  my $read_size = 0;
+  my $output    = '';
   my $zip;
 
   foreach my $attachment (@$attachments) {
+
+    # Read through the storage, not $attachment->data, which would keep every
+    # attachment's data cached in memory alongside the ZIP until the request
+    # ends. Database and filesystem storage return undef for data that has
+    # gone since the attachment was loaded, such as one deleted meanwhile.
+    my $data = $attachment->current_storage->get_data;
+    if (!defined $data) {
+      ThrowCodeError('attachment_zip_missing_data', {attach_id => $attachment->id});
+    }
+
+    $class->_check_limit($read_size += length $data);
 
     # Efs marks the name as UTF-8 but does not encode it, so encode it here.
     my %member = (
@@ -74,9 +107,7 @@ sub build {
       ? $zip->newStream(%member)
       : ($zip = IO::Compress::Zip->new(\$output, %member));
 
-    # Read through the storage, not $attachment->data, which would keep every
-    # attachment's data cached in memory alongside the ZIP until the request ends.
-    $ok && $zip->print($attachment->current_storage->get_data)
+    $ok && $zip->print($data)
       or ThrowCodeError('attachment_zip_failed', {zip_error => $ZipError});
   }
   $zip && $zip->close()
@@ -88,18 +119,23 @@ sub build {
 # The name of $attachment inside the ZIP. Path separators and drive letters
 # become "_", so no name can make an extractor write outside its target
 # directory, and so do control characters and the other characters Windows
-# does not allow in a file name. Names too long for a filesystem lose the
-# end of their stem, keeping the extension.
+# does not allow in a file name. Trailing periods and spaces, which Windows
+# drops or refuses, are removed. Names too long for a filesystem lose the end
+# of their stem, keeping the extension.
 sub member_name {
   my ($class, $attachment) = @_;
   my $filename = $attachment->filename // '';
   $filename =~ s/[\x00-\x1f\x7f<>:"\/\\|?*]/_/g;
-  $filename = 'attachment' if $filename =~ /^\.*$/;
+  $filename =~ s/[. ]+$//;
+  $filename = 'attachment' if $filename eq '';
 
   my ($stem, $extension)
     = ($attachment->id . '-' . $filename) =~ /^(.*?)((?:\.[^.]{1,16})?)$/s;
   chop $stem while length(encode('UTF-8', $stem . $extension)) > MAX_NAME_BYTES;
-  return $stem . $extension;
+
+  # Cutting the stem short can leave a period or space at the end again.
+  (my $name = $stem . $extension) =~ s/[. ]+$//;
+  return $name;
 }
 
 1;
