@@ -1,0 +1,83 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
+ * You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * This Source Code Form is "Incompatible With Secondary Licenses", as
+ * defined by the Mozilla Public License, v. 2.0. */
+
+@media screen and (max-width: 800px) {
+  #header {
+    display: none;
+  }
+}
+
+#bugzilla-body {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 1024px;
+}
+
+#bugzilla-body h1 {
+  text-align: center;
+  padding-top: 2px;
+  padding-bottom: 0px;
+  margin-bottom: 0px;
+}
+
+#bugzilla-body .head_desc {
+  text-align: center;
+  margin-left: auto;
+  margin-right: auto;
+  margin-top: 0px;
+  padding-top: 0px;
+}
+
+#web_bounty_form {
+  padding: 10px;
+}
+
+#web_bounty_form input[type="text"],
+#web_bounty_form textarea {
+  width: 100%;
+}
+
+#web_bounty_form input[type="submit"] {
+  float: right;
+}
+
+.clear {
+  clear: both;
+}
+
+#web_bounty_form .required:after {
+  content: " *";
+  color: var(--required-label-color);
+}
+
+#web_bounty_form .field_label {
+  font-weight: bold;
+}
+
+#web_bounty_form .field_desc {
+  padding-bottom: 3px;
+}
+
+#web_bounty_form .form_section {
+  margin-bottom: 10px;
+}
+
+#description {
+  width: 100% !important;
+  display: block;
+  -webkit-box-sizing: border-box;
+  -moz-box-sizing: border-box;
+  box-sizing: border-box;
+}
+
+#web_bounty_form textarea {
+  margin: 0 !important;
+}
+
+.text-editor {
+  width: auto;
+}

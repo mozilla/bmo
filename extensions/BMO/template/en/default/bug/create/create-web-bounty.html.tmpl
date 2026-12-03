@@ -8,58 +8,14 @@
 
 [% PROCESS global/variables.none.tmpl %]
 
-[% inline_style = BLOCK %]
-#web_bounty_form {
-  padding: 10px;
-}
-#web_bounty_form .required:after {
-  content: " *";
-  color: var(--required-label-color);
-}
-#web_bounty_form .field_label {
-  font-weight: bold;
-}
-#web_bounty_form .field_desc {
-  padding-bottom: 3px;
-}
-#message,
-#web_bounty_form .field_desc,
-#web_bounty_form .head_desc {
-  width: 600px;
-  word-wrap: normal;
-}
-#web_bounty_form .head_desc {
-  padding-top: 5px;
-  padding-bottom: 12px;
-}
-#web_bounty_form .form_section {
-  margin-bottom: 10px;
-}
-#web_bounty_form textarea {
-  margin: 0 !important;
-}
-[% END %]
-
-[% inline_javascript = BLOCK %]
-function validateAndSubmit() {
-  var alert_text = '';
-  if (!isFilledOut('short_desc')) alert_text += 'Please enter a value for summary.\n';
-  if (!isFilledOut('comment')) alert_text += 'Please enter a value for comment.\n';
-  if (alert_text != '') {
-    alert(alert_text);
-    return false;
-  }
-  return true;
-}
-[% END %]
-
 [% PROCESS global/header.html.tmpl
    title = "Web Bounty Form"
    generate_api_token = 1
-   style = inline_style
-   javascript = inline_javascript
+   use_text_editor = 1
+   style_urls = [ 'extensions/BMO/web/styles/web-bounty.css' ]
    javascript_urls = [ 'extensions/BMO/web/js/form_validate.js',
-                       'js/field.js' ]
+                       'js/field.js',
+                       'extensions/BMO/web/js/web-bounty.js' ]
 %]
 
 [% USE Bugzilla %]
@@ -67,46 +23,87 @@ function validateAndSubmit() {
 
 <h1>Web Bounty Form</h1>
 
-<form id="web_bounty_form" method="post" action="[% basepath FILTER none %]post_bug.cgi" enctype="multipart/form-data"
-      onSubmit="return validateAndSubmit();">
+<form id="web_bounty_form" method="post" action="[% basepath FILTER none %]post_bug.cgi" enctype="multipart/form-data">
   <input type="hidden" name="filed_via" value="custom_form">
-  <input type="hidden" name="product" value="Websites">
-  <input type="hidden" name="component" value="Other">
-  <input type="hidden" name="rep_platform" value="All">
+  <input type="hidden" name="product" id="product" value="Websites">
+  <input type="hidden" name="component" id="component" value="Security">
   <input type="hidden" name="op_sys" value="All">
+  <input type="hidden" name="rep_platform" value="All">
   <input type="hidden" name="version" value="unspecified">
-  <input type="hidden" name="bug_type" value="task">
-  <input type="hidden" name="status_whiteboard" id="status_whiteboard" value="[reporter-external] [web-bounty-form] [verif?]">
-  <input type="hidden" name="groups" id="group_52" value="websites-security">
+  <input type="hidden" name="bug_type" value="defect">
+  <input type="hidden" name="status_whiteboard" id="status_whiteboard" value="[reporter-external] [web-bounty-form]">
+  <input type="hidden" name="groups" id="groups" value="websites-security">
+  <input type="hidden" name="flag_type-803" id="flag_type-803" value="?">
   <input type="hidden" name="token" value="[% token FILTER html %]">
 
-<div class="head_desc">
-  <a href="[% basepath FILTER none %]page.cgi?id=bug-writing.html">
-    [% terms.Bug %] writing guidelines</a>
-</div>
+<p class="head_desc">
+  You're about to submit a report to Mozilla. Please provide enough information about the issue to help us in the validation process, and <strong>make sure to use the report template in the report</strong>. We also ask that you include screenshots and a video PoC to clearly show the steps taken so that we can reproduce the [% terms.bug %]. Avoid submitting overly verbose reports and stick to the provided report template. Before filing, please review the
+  <a href="https://www.mozilla.org/en-US/security/web-bug-bounty/">Web [% terms.Bug %] Bounty Program Policy</a> to learn about our program policy and scope.
+</p>
 
 <div class="form_section">
-  <label for="short_desc" class="field_label required">Summary / Title</label>
+  <label for="short_desc" class="field_label required">Title</label>
   <div class="field_desc">
-    A short description of the issue being reported including the host name
-    for the website on which it exists (example XSS in foo.mozilla.org)
+    Title of the issue being reported.
   </div>
   <input type="text" name="short_desc" id="short_desc" size="80" autocomplete="off">
 </div>
 
 <div class="form_section">
-  <label for="comment" class="field_label required">Comment</label>
+  <label for="comment" class="field_label required">Description</label>
   <div class="field_desc">
     How was this issue discovered, include the steps, tools or other information that
     will help reproduce and diagnose the issue.
   </div>
-  <textarea id="comment" name="comment" cols="80" rows="5"></textarea>
+  <textarea id="comment" name="comment" cols="80" rows="24">## Summary:
+[add summary of the vulnerability]
+
+## Information about prerequisites or required permissions to exploit the [% terms.bug %]
+
+## Steps To Reproduce:
+[add details for how we can reproduce the issue]
+
+  1. [add step]
+  2. [add step]
+  3. [add step]
+
+## Supporting Material/References:
+[ include screenshots and a video PoC to clearly show the steps taken so that we can reproduce the [% terms.bug %].]</textarea>
+</div>
+
+[%# In-scope applications. The security group for each is taken from the product's
+  # server-configured default_security_group (rendered into the option as data-group)
+  # so the client never hardcodes group names, which differ between local/CI/prod.
+  # Products that don't exist or that this user can't file into are skipped. %]
+[% web_bounty_apps = [
+     { product => 'bugzilla.mozilla.org', component => 'Security', label => 'bugzilla.mozilla.org' },
+     { product => 'Firefox Accounts',     component => 'Security', label => 'accounts.firefox.com' },
+     { product => 'Taskcluster',          component => 'Security', label => 'firefox-ci-tc.services.mozilla.com' },
+     { product => 'Websites',             component => 'Security', label => 'Other' },
+   ] %]
+
+<div class="form_section">
+  <label for="scope" class="field_label">Application</label>
+  <div class="field_desc">
+    The application which this issue affects.
+  </div>
+  <select name="scope" id="scope">
+    [% FOREACH app IN web_bounty_apps %]
+      [% product_obj = user.can_enter_product(app.product) %]
+      [% NEXT UNLESS product_obj %]
+      <option value="[% app.product FILTER html %]::[% app.component FILTER html %]"
+              data-product="[% app.product FILTER html %]"
+              data-component="[% app.component FILTER html %]"
+              data-group="[% product_obj.default_security_group FILTER html %]"
+              [%~ ' selected' IF app.product == 'Websites' %]>[% app.label FILTER html %]</option>
+    [% END %]
+  </select>
 </div>
 
 <div class="form_section">
   <label for="bug_file_loc" class="field_label">URL</label>
   <div class="field_desc">
-    The full URL (hostname/subpage) where the issue exists (if the URL is especially long
+    The URL or hostname where the issue exists (if the URL is especially long
     please just include it in the comments)
   </div>
   <input type="text" name="bug_file_loc" id="bug_file_loc" size="80" placeholder="https://" autocomplete="off">
@@ -115,18 +112,19 @@ function validateAndSubmit() {
 <div class="form_section">
   <label for="data" class="field_label">Attachment</label>
   <div class="field_desc">
-    A file that can add context to the report, such as a screen shot or code block for
+    A file that can add context to the report, such as a screenshot or video for
     reproduction purposes.
   </div>
   <input type="file" id="data" name="data" size="50">
   <input type="hidden" name="contenttypemethod" value="autodetect">
   <div class="field_desc">
-    <label for="description">Description</label>
+    <label for="description">Description of the attachment</label>
   </div>
   <input type="text" id="description" name="description" size="80" autocomplete="off">
 </div>
 
 <input type="submit" id="commit" value="Submit">
+<div class="clear"></div>
 
 <p>
   [ <span class="required_star">*</span> <span class="required_explanation">Required Field</span> ]
