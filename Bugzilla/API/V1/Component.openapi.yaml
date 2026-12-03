@@ -1,0 +1,322 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#
+# This Source Code Form is "Incompatible With Secondary Licenses", as
+# defined by the Mozilla Public License, v. 2.0.
+
+# OpenAPI description of the routes in Component.pm. See
+# Bugzilla::API::OpenAPI for how fragments are merged and checked.
+
+tags:
+  - name: Component
+    description: Look up, create and update the components of a product.
+
+paths:
+  /component/{product}/{component}:
+    parameters:
+      - $ref: '#/components/parameters/ComponentProductPath'
+      - $ref: '#/components/parameters/ComponentNamePath'
+    get:
+      tags: [Component]
+      operationId: getComponent
+      summary: Get a component
+      description: >-
+        If the product name contains a `/`, use `GET /component` with query
+        parameters instead.
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Component]
+      operationId: updateComponent
+      summary: Update a component
+      description: >-
+        Requires membership in `editcomponents`. Members of
+        `edittriageowners` may change `triage_owner` only; any other fields
+        they send are ignored. If the product name contains a `/`, use
+        `PUT /component` with query parameters instead.
+      security:
+        - ApiKey: []
+      requestBody:
+        $ref: '#/components/requestBodies/ComponentUpdate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /component/{product}:
+    parameters:
+      - name: product
+        in: path
+        required: true
+        description: >-
+          The name of the product to add the component to. May contain a `/`.
+        schema:
+          type: string
+        example: Firefox
+    post:
+      tags: [Component]
+      operationId: createComponent
+      summary: Create a component
+      description: Requires membership in `editcomponents`.
+      security:
+        - ApiKey: []
+      requestBody:
+        $ref: '#/components/requestBodies/ComponentCreate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /component:
+    parameters:
+      - $ref: '#/components/parameters/ComponentProductQuery'
+    get:
+      tags: [Component]
+      operationId: getComponentByQuery
+      summary: Get a component, by query parameters
+      description: >-
+        The same as `GET /component/{product}/{component}`, for product names
+        that contain a `/`.
+      parameters:
+        - $ref: '#/components/parameters/ComponentNameQuery'
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Component]
+      operationId: updateComponentByQuery
+      summary: Update a component, by query parameters
+      description: >-
+        The same as `PUT /component/{product}/{component}`, for product names
+        that contain a `/`.
+      security:
+        - ApiKey: []
+      parameters:
+        - $ref: '#/components/parameters/ComponentNameQuery'
+      requestBody:
+        $ref: '#/components/requestBodies/ComponentUpdate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Component]
+      operationId: createComponentByQuery
+      summary: Create a component, by query parameters
+      description: The same as `POST /component/{product}`.
+      security:
+        - ApiKey: []
+      requestBody:
+        $ref: '#/components/requestBodies/ComponentCreate'
+      responses:
+        '200':
+          $ref: '#/components/responses/Component'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  parameters:
+    ComponentProductPath:
+      name: product
+      in: path
+      required: true
+      description: The name of the product. Cannot contain a `/`.
+      schema:
+        type: string
+      example: Firefox
+    ComponentNamePath:
+      name: component
+      in: path
+      required: true
+      description: The name of the component. May contain a `/`.
+      schema:
+        type: string
+      example: General
+    ComponentProductQuery:
+      name: product
+      in: query
+      required: true
+      description: The name of the product.
+      schema:
+        type: string
+      example: Firefox
+    ComponentNameQuery:
+      name: component
+      in: query
+      required: true
+      description: The name of the component.
+      schema:
+        type: string
+      example: General
+
+  schemas:
+    Component:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - is_active
+        - default_bug_type
+        - default_assignee
+        - default_qa_contact
+        - triage_owner
+        - team_name
+        - bug_description_template
+      properties:
+        id:
+          type: integer
+          description: >-
+            An ID uniquely identifying the component in this installation
+            only.
+        name:
+          type: string
+          description: The name of the component.
+        description:
+          type: string
+          description: A description of the component, which may contain HTML.
+        is_active:
+          type: boolean
+          description: Whether bugs can be filed in the component.
+        default_bug_type:
+          type: string
+          description: The default type for bugs filed in the component.
+        default_assignee:
+          type: string
+          description: The login of the default assignee.
+        default_qa_contact:
+          type: string
+          description: The login of the default QA contact, or empty if none.
+        triage_owner:
+          type: string
+          description: The login of the triage owner, or empty if none.
+        team_name:
+          type: string
+          description: The team the component belongs to.
+        bug_description_template:
+          type: string
+          nullable: true
+          description: >-
+            Text placed in the comment field of a new bug when the component
+            is selected.
+      example:
+        id: 2
+        name: General
+        description: >-
+          For bugs in Firefox which do not fit into other more specific
+          Firefox components
+        is_active: true
+        default_bug_type: defect
+        default_assignee: nobody@mozilla.org
+        default_qa_contact: ''
+        triage_owner: admin@mozilla.bugs
+        team_name: Mozilla
+        bug_description_template: null
+
+    ComponentCreate:
+      type: object
+      required: [name, description, default_assignee, team_name]
+      properties:
+        name:
+          type: string
+          description: The name of the component.
+        description:
+          type: string
+          description: A description of the component, which may contain HTML.
+        default_assignee:
+          type: string
+          description: The login of the default assignee.
+        default_qa_contact:
+          type: string
+          description: The login of the default QA contact.
+        default_bug_type:
+          type: string
+          description: >-
+            The default type for bugs filed in the component. If empty, the
+            product's default bug type is used.
+        triage_owner:
+          type: string
+          description: The login of the triage owner.
+        team_name:
+          type: string
+          description: The team the component belongs to.
+        bug_description_template:
+          type: string
+          description: >-
+            Text placed in the comment field of a new bug when the component
+            is selected.
+      example:
+        name: TestComponent
+        description: This is a new test component
+        default_assignee: admin@mozilla.bugs
+        team_name: Mozilla
+
+    ComponentUpdate:
+      type: object
+      description: Only the fields that are sent are changed.
+      properties:
+        name:
+          type: string
+          description: The new name of the component.
+        description:
+          type: string
+          description: A description of the component. Allows some simple HTML.
+        default_assignee:
+          type: string
+          description: The login of the default assignee.
+        default_qa_contact:
+          type: string
+          description: The login of the default QA contact.
+        default_bug_type:
+          type: string
+          description: >-
+            The default type for bugs filed in the component. If empty, the
+            product's default bug type is used.
+        is_active:
+          type: boolean
+          description: Whether bugs can be filed in the component.
+        triage_owner:
+          type: string
+          description: The login of the triage owner.
+        team_name:
+          type: string
+          description: The team the component belongs to.
+        bug_description_template:
+          type: string
+          description: >-
+            Text placed in the comment field of a new bug when the component
+            is selected.
+      example:
+        default_assignee: admin@mozilla.bugs
+        triage_owner: nobody@mozilla.org
+
+  requestBodies:
+    ComponentCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ComponentCreate'
+    ComponentUpdate:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ComponentUpdate'
+
+  responses:
+    Component:
+      description: The component.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Component'

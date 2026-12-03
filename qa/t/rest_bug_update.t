@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use Data::Dumper;
 use QA::Util qw(get_config random_string);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(PRIVATE_BUG_USER STANDARD_BUG_TESTS);
 use QA::REST::Util qw(api_headers create_test_bugs);
 use Storable qw(dclone);
@@ -31,7 +32,7 @@ use constant NONEXISTANT_BUG => 12_000_000;
 my $config = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 ###############

@@ -22,6 +22,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use Mojo::JSON qw(decode_json);
 use Test::Mojo;
 use Test::More;
@@ -35,7 +36,7 @@ my $password = $config->{admin_user_passwd};
 # A native Mojo REST endpoint that requires the user to be logged in.
 my $endpoint = 'rest/search/needinfo_last_seen?days=30';
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(3);
 
 #
@@ -130,7 +131,7 @@ $t->get_ok($url . $endpoint . '&Bugzilla_api_token=invalid-token-value')
 #     authenticate. A leaked/stolen token is useless on its own; it is only
 #     honoured alongside the session cookie it belongs to. Use a fresh user
 #     agent so no login cookies are sent.
-my $t_no_cookie = Test::Mojo->new();
+my $t_no_cookie = validate_responses(Test::Mojo->new());
 $t_no_cookie->get_ok($url . $endpoint . '&Bugzilla_api_token=' . $api_token)
   ->status_is(400);
 

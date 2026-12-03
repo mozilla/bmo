@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 
 use Test::Mojo;
 use Test::More;
@@ -29,7 +30,7 @@ my $target_login    = $config->{editusers_target_user_login};
 my $target_password = $config->{editusers_target_user_passwd};
 my $url             = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 sub update_target {
   my ($params) = @_;

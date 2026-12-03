@@ -18,6 +18,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config random_string);
+use QA::OpenAPI qw(validate_responses);
 
 use Mojo::JSON qw(false);
 use Test::Mojo;
@@ -30,7 +31,7 @@ my $config        = get_config();
 my $admin_api_key = $config->{admin_user_api_key};
 my $url           = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 my @tests = (

@@ -14,6 +14,7 @@ use Bugzilla;
 use Bugzilla::User;
 
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use Test::Mojo;
 use Test::More;
 
@@ -22,7 +23,7 @@ my $admin_api_key  = $config->{admin_user_api_key};
 my $unpriv_api_key = $config->{unprivileged_user_api_key};
 my $url            = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new;
+my $t = validate_responses(Test::Mojo->new());
 
 # The LastSeen API returns a list of bugs that have not been seen in X days by
 # the assignee or have needinfo set and the requestee has not been seen in X days

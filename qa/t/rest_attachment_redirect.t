@@ -20,6 +20,7 @@ use Bugzilla::Attachment;
 use Bugzilla::Bug;
 use Bugzilla::User;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use Bugzilla::Extension::PhabBugz::Constants qw(PHAB_CONTENT_TYPE);
 
 use MIME::Base64 qw(encode_base64);
@@ -32,7 +33,7 @@ my $url           = Bugzilla->localconfig->urlbase;
 
 # Do not follow redirects so we can assert the 302 and Location header
 # directly rather than chasing the remote URL.
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(0);
 
 ##########################################################################

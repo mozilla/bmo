@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util       qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::REST::Util qw(api_headers rest_get_url);
 
 use Test::Mojo;
@@ -31,7 +32,7 @@ my $login   = $config->{unprivileged_user_login};
 my $headers = api_headers($config->{unprivileged_user_api_key});
 my $anon    = api_headers(undef);
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 ###########

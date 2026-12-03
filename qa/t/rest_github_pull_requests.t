@@ -15,6 +15,7 @@ use Bugzilla::Logging;
 
 use MIME::Base64 qw(encode_base64);
 use QA::Util qw(get_config generate_payload_signature);
+use QA::OpenAPI qw(validate_responses);
 use Test::Mojo;
 use Test::More;
 
@@ -23,7 +24,7 @@ my $api_key = $config->{admin_user_api_key};
 my $url     = Bugzilla->localconfig->urlbase;
 my $secret  = $config->{github_automation_user_api_key};
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # Create a new test bug to link pull requests to.
 my $new_bug = {

@@ -55,8 +55,12 @@ sub setup_routes {
   $r->get('/docs')->to('Docs#index')->name('docs_index');
   $r->get('/docs/en')->to('Docs#index');
 
-  # Before the catch-all below so /docs/en/search wins.
+  # Before the catch-all below so /docs/en/search and
+  # /docs/en/api-explorer win.
   $r->get('/docs/en/search')->to('Docs#search')->name('docs_search');
+  $r->get('/docs/en/api-explorer')
+    ->to('Docs#api_explorer')
+    ->name('docs_api_explorer');
   $r->get('/docs/en/*docs_path')->to('Docs#show')->name('docs_show');
 }
 
@@ -143,6 +147,21 @@ sub search {
   $self->stash(doc_query => $query, doc_results => \@results);
   return $self->render(
     template => 'pages/doc_search',
+    handler  => 'bugzilla',
+    format   => 'html'
+  );
+}
+
+# Swagger UI for the OpenAPI document served at /rest/openapi.json, with
+# forms that send requests to this installation's REST API.
+sub api_explorer {
+  my ($self) = @_;
+  Bugzilla->usage_mode(USAGE_MODE_MOJO);
+  $self->bugzilla->login || return undef;
+
+  $self->stash(spec_url => Bugzilla->localconfig->basepath . 'rest/openapi.json');
+  return $self->render(
+    template => 'pages/api_explorer',
     handler  => 'bugzilla',
     format   => 'html'
   );

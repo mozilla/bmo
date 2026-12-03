@@ -25,6 +25,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::REST::Util qw(api_headers rest_get_url);
 
 use Test::Mojo;
@@ -34,7 +35,7 @@ my $config     = get_config();
 my $qa_api_key = $config->{QA_Selenium_TEST_user_api_key};
 my $url        = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 # Look up the product ids by name. We use QA_Selenium_TEST because that user

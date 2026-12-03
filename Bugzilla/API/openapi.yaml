@@ -1,0 +1,72 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+#
+# This Source Code Form is "Incompatible With Secondary Licenses", as
+# defined by the Mozilla Public License, v. 2.0.
+
+# The shared part of the REST API's OpenAPI document. Bugzilla::API::OpenAPI
+# fills in info.version and servers, and merges in the paths, components and
+# tags of every <Controller>.openapi.yaml fragment.
+
+openapi: 3.0.3
+
+info:
+  title: Bugzilla REST API
+  description: |
+    The REST API of this Bugzilla installation.
+
+    Most read requests work without logging in, but return only public data.
+    To act as a user, send an API key (generated under
+    Preferences > API Keys) in the `X-BUGZILLA-API-KEY` header.
+  license:
+    name: MPL-2.0
+    url: https://www.mozilla.org/MPL/2.0/
+
+# Authentication is optional unless an operation says otherwise.
+security:
+  - {}
+  - ApiKey: []
+
+tags: []
+
+paths: {}
+
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-BUGZILLA-API-KEY
+      description: >-
+        An API key generated under Preferences > API Keys. Requests made with
+        it act as that user.
+
+  schemas:
+    Error:
+      type: object
+      required: [error, code, message]
+      properties:
+        error:
+          type: integer
+          enum: [1]
+        code:
+          type: integer
+          description: The Bugzilla error code, stable across releases.
+        message:
+          type: string
+          description: A human-readable description of the error.
+        documentation:
+          type: string
+          format: uri
+          description: A link to the API documentation.
+
+  responses:
+    Error:
+      description: >-
+        The request failed. The HTTP status reflects the kind of error and
+        `code` identifies it exactly.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

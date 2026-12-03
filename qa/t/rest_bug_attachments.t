@@ -24,6 +24,7 @@ use Data::Dumper;
 use List::Util qw(first);
 use MIME::Base64 qw(decode_base64 encode_base64);
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(STANDARD_BUG_TESTS PRIVATE_BUG_USER);
 use QA::REST::Util qw(api_headers);
 
@@ -36,7 +37,7 @@ use constant DATETIME_REGEX => qr/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ?$/;
 my $config = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 ################
