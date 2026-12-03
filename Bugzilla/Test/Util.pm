@@ -97,6 +97,7 @@ sub issue_api_key {
     user_id     => $user->id,
     description => 'Bugzilla::Test::Util::issue_api_key',
     api_key     => $given_api_key,
+    scopes      => ['*'],
   };
 
   if ($given_api_key) {

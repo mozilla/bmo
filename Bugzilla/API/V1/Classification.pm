@@ -18,7 +18,8 @@ sub setup_routes {
   my ($class, $r) = @_;
   my $class_routes = $r->under(
     '/classification' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
-  $class_routes->get('/#id_or_name')->to('V1::Classification#get');
+  $class_routes->get('/#id_or_name')
+    ->to('V1::Classification#get', api_key_scope => 'classification.read');
   $class_routes->options('/#id_or_name')->to('V1::Classification#options');
 }
 

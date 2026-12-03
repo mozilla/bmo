@@ -15,6 +15,8 @@ use Bugzilla::Token;
 use Bugzilla::User::APIKey;
 use Bugzilla::Util qw(i_am_webservice with_writable_database);
 
+use List::Util qw(any);
+
 use Mojo::Util qw(secure_compare);
 use URI;
 
@@ -201,8 +203,10 @@ sub register {
               Bugzilla->check_rate_limit('api_key_mismatch');
             }
             else {
+              _check_api_key_scope($c, $api_key);
               $api_key->update_last_used($remote_ip);
               $user_id = $api_key->user_id;
+              Bugzilla->request_cache->{api_key} = $api_key;
             }
           }
           else {
@@ -261,6 +265,20 @@ sub register {
       return Bugzilla->user;
     }
   );
+}
+
+# A route declares the scope an API key needs to use it as its api_key_scope:
+# a scope, a list of scopes any one of which will do, or "any" for a route
+# that any key can use. A route that declares none needs "*".
+sub _check_api_key_scope {
+  my ($c, $api_key) = @_;
+  my $scopes = $c->stash('api_key_scope') // '*';
+  return if $scopes eq 'any';
+  $scopes = [$scopes] unless ref $scopes;
+  return if any { $api_key->has_scope($_) } @$scopes;
+
+  Bugzilla->usage_mode(USAGE_MODE_MOJO_REST);
+  ThrowUserError('api_key_insufficient_scope', {scopes => $scopes});
 }
 
 1;

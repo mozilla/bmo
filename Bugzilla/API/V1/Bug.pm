@@ -11,7 +11,7 @@ use 5.10.1;
 use Mojo::Base qw( Mojolicious::Controller );
 
 use Digest::MD5 qw(md5_base64);
-use List::Util qw(max);
+use List::Util qw(any max);
 use List::MoreUtils qw(uniq);
 use Storable qw(freeze);
 use Types::Standard -all;
@@ -47,10 +47,20 @@ sub setup_routes {
     ['/bug/#id'                 => {get => 'get',     put => 'update'}],
     ['/bug/#id/history'         => {get => 'history'}],
   );
+  my %scope = (
+    search              => 'bug.read',
+    possible_duplicates => 'bug.read',
+    get                 => 'bug.read',
+    history             => 'bug.read',
+    create              => 'bug.write',
+    update              => ['bug.write', 'bug.alias'],
+  );
   foreach my $route (@routes) {
     my ($path, $actions) = @$route;
     foreach my $method (sort keys %$actions) {
-      $routes->$method($path)->to("V1::Bug#$actions->{$method}");
+      my $action = $actions->{$method};
+      $routes->$method($path)
+        ->to("V1::Bug#$action", api_key_scope => $scope{$action});
     }
     $routes->options($path)
       ->to('V1::Bug#options', allow => join(', ', map {uc} sort keys %$actions));
@@ -447,6 +457,14 @@ sub update {
 
   my $ids = delete $params->{ids};
   defined $ids || return $self->code_error('param_required', {param => 'ids'});
+
+  # A key with bug.alias but not bug.write may only change aliases.
+  my $api_key = Bugzilla->request_cache->{api_key};
+  if ($api_key && !$api_key->has_scope('bug.write')) {
+    return $self->user_error('api_key_insufficient_scope',
+      {scopes => ['bug.write']})
+      if any { $_ ne 'alias' } keys %$params;
+  }
 
   my @bugs = map { Bugzilla::Bug->check($_) } @$ids;
 

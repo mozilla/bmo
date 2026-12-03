@@ -41,12 +41,15 @@ sub setup_routes {
   my $routes
     = $r->under('/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
 
-  $routes->get('/bug/#id/attachment')->to('V1::BugAttachment#attachments');
-  $routes->post('/bug/#id/attachment')->to('V1::BugAttachment#add_attachment');
+  $routes->get('/bug/#id/attachment')
+    ->to('V1::BugAttachment#attachments', api_key_scope => 'attachment.read');
+  $routes->post('/bug/#id/attachment')
+    ->to('V1::BugAttachment#add_attachment', api_key_scope => 'attachment.write');
   $routes->get('/bug/attachment/#attachment_id')
-    ->to('V1::BugAttachment#attachments');
+    ->to('V1::BugAttachment#attachments', api_key_scope => 'attachment.read');
   $routes->put('/bug/attachment/#attachment_id')
-    ->to('V1::BugAttachment#update_attachment');
+    ->to('V1::BugAttachment#update_attachment',
+    api_key_scope => 'attachment.write');
 
   $routes->options('/bug/#id/attachment')
     ->to('V1::BugAttachment#options', allow => 'GET, POST');

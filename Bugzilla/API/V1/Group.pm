@@ -26,10 +26,10 @@ sub setup_routes {
   my ($class, $r) = @_;
   my $routes = $r->under(
     '/group' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
-  $routes->get('/')->to('V1::Group#get');
-  $routes->get('/#id')->to('V1::Group#get');
-  $routes->post('/')->to('V1::Group#create');
-  $routes->put('/#id')->to('V1::Group#update');
+  $routes->get('/')->to('V1::Group#get', api_key_scope => 'group.read');
+  $routes->get('/#id')->to('V1::Group#get', api_key_scope => 'group.read');
+  $routes->post('/')->to('V1::Group#create', api_key_scope => 'group.write');
+  $routes->put('/#id')->to('V1::Group#update', api_key_scope => 'group.write');
 
   $routes->options('/')->to('V1::Group#options', allow => 'GET, POST');
   $routes->options('/#id')->to('V1::Group#options', allow => 'GET, PUT');

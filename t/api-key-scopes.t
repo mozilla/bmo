@@ -60,10 +60,10 @@ is($class->new($legacy)->scopes, ['*'],
   'a key inserted without scopes has "*"');
 
 $dbh->bz_drop_column('user_api_keys', 'scopes');
-Bugzilla::Install::DB::_add_user_api_keys_scopes();
+Bugzilla::Install::DB->can('_add_user_api_keys_scopes')->();
 is($class->new($_->id)->scopes, ['*'], 'checksetup gives existing keys "*"')
   foreach $none, $some;
-Bugzilla::Install::DB::_add_user_api_keys_scopes();
+Bugzilla::Install::DB->can('_add_user_api_keys_scopes')->();
 pass('and runs again without error');
 
 # Last: a refused key leaves its transaction open, which no schema change

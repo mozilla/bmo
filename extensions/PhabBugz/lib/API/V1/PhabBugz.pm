@@ -35,22 +35,32 @@ sub setup_routes {
   my ($class, $r) = @_;
 
   # Lando automation related endpoints
-  $r->get('/lando/uplift')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->get('/lando/uplift/:id')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->put('/lando/uplift')->to('PhabBugz::API::V1::PhabBugz#update_bugs');
+  $r->get('/lando/uplift')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->get('/lando/uplift/:id')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->put('/lando/uplift')
+    ->to('PhabBugz::API::V1::PhabBugz#update_bugs', api_key_scope => 'bug.write');
 
   # Pulsebot automation related endpoints
-  $r->get('/pulsebot/bug')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->get('/pulsebot/bug/:id')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
+  $r->get('/pulsebot/bug')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->get('/pulsebot/bug/:id')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
   $r->get('/pulsebot/bug/:id/comment')
-    ->to('PhabBugz::API::V1::PhabBugz#get_comments');
+    ->to('PhabBugz::API::V1::PhabBugz#get_comments',
+    api_key_scope => 'comment.read');
   $r->post('/pulsebot/bug/:id/comment')
-    ->to('PhabBugz::API::V1::PhabBugz#add_comment');
-  $r->put('/pulsebot/bug')->to('PhabBugz::API::V1::PhabBugz#update_bugs');
+    ->to('PhabBugz::API::V1::PhabBugz#add_comment',
+    api_key_scope => 'comment.write');
+  $r->put('/pulsebot/bug')
+    ->to('PhabBugz::API::V1::PhabBugz#update_bugs', api_key_scope => 'bug.write');
   $r->get('/pulsebot/product/milestones')
-    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones',
+    api_key_scope => 'product.read');
   $r->get('/pulsebot/product/#product/milestones')
-    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones',
+    api_key_scope => 'product.read');
 
   # Bug permission checks, for Phabricator
   $r->get('/phabbugz/check_bug/:bug_id/:user_id' =>

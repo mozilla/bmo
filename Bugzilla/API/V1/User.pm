@@ -15,7 +15,8 @@ use Bugzilla::Constants;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/user_profile')->to('V1::User#user_profile');
+  $r->get('/user_profile')
+    ->to('V1::User#user_profile', api_key_scope => 'user.read');
 }
 
 sub user_profile {

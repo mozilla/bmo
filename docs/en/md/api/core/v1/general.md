@@ -99,6 +99,11 @@ has not been revoked.
 You can set up an API key by using the [API Keys tab](../../../using/preferences.md#api-keys) in the
 Preferences pages.
 
+An API key can only be used on the endpoints its scopes give access to, such
+as `bug.read` or `comment.write`. Keys created before scopes existed have full
+access. Using a key on an endpoint its scopes don't cover fails with error
+code 308, which names the scope the endpoint needs.
+
 Send only one authentication method with each request. BMO does not combine
 credentials or choose the strongest method when more than one is supplied.
 

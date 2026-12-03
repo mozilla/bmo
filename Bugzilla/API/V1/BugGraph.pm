@@ -22,7 +22,8 @@ use Bugzilla::Report::Graph;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/bug/:id/graph')->to('V1::BugGraph#graph');
+  $r->get('/bug/:id/graph')
+    ->to('V1::BugGraph#graph', api_key_scope => 'bug.read');
 }
 
 sub graph {

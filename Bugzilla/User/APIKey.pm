@@ -18,7 +18,7 @@ use Bugzilla::Util qw(generate_random_password trim);
 use Bugzilla::Error;
 
 use Digest::SHA     qw(hmac_sha256_hex sha256_hex);
-use List::MoreUtils qw(uniq);
+use List::MoreUtils qw(any uniq);
 use Mojo::JSON      qw(decode_json encode_json);
 
 #####################################################################
@@ -104,7 +104,7 @@ sub scopes {
 
 sub has_scope {
   my ($self, $scope) = @_;
-  return !!grep { $_ eq '*' || $_ eq $scope } @{$self->scopes};
+  return any { $_ eq '*' || $_ eq $scope } @{$self->scopes};
 }
 
 # Helpers

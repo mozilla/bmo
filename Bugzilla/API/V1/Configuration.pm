@@ -22,7 +22,8 @@ use Mojo::JSON qw( true false );
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/configuration')->to('V1::Configuration#configuration');
+  $r->get('/configuration')
+    ->to('V1::Configuration#configuration', api_key_scope => 'product.read');
 }
 
 sub configuration {

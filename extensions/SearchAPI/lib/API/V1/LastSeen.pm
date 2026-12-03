@@ -17,9 +17,11 @@ use Bugzilla::Constants;
 sub setup_routes {
   my ($class, $r) = @_;
   $r->get('search/needinfo_last_seen')
-    ->to('SearchAPI::API::V1::LastSeen#needinfo_last_seen');
+    ->to('SearchAPI::API::V1::LastSeen#needinfo_last_seen',
+    api_key_scope => 'bug.read');
   $r->get('search/assignee_last_seen')
-    ->to('SearchAPI::API::V1::LastSeen#assignee_last_seen');
+    ->to('SearchAPI::API::V1::LastSeen#assignee_last_seen',
+    api_key_scope => 'bug.read');
 }
 
 sub needinfo_last_seen {
