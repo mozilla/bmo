@@ -484,8 +484,10 @@ sub create_test_bug {
   return $t->tx->res->json->{id};
 }
 
-sub push_titles {
-  my ($bug_id, @titles) = @_;
+# Push one commit per title to master and return the expected comment text
+# for each commit, in order.
+sub push_commits {
+  my (@titles) = @_;
   my $payload = {
     ref        => 'refs/heads/master',
     repository => {
@@ -506,14 +508,19 @@ sub push_titles {
       'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
       'X-GitHub-Event'      => 'push'
       } => json => $payload
-  )->status_is(200)->json_has("/bugs/$bug_id/id");
+  )->status_is(200);
 
-  my $comment_id = $t->tx->res->json->{bugs}->{$bug_id}->{id};
-  my $expected   = join "\n\n",
-    map {"Authored by https://github.com/foobar\n"
-      . "https://github.com/mozilla-bteam/bmo/commit/$_\n[master] $titles[$_]"}
+  return map {"Authored by https://github.com/foobar\n"
+      ."https://github.com/mozilla-bteam/bmo/commit/$_\n[master] $titles[$_]"}
     0 .. $#titles;
-  return ($comment_id, $expected);
+}
+
+sub push_titles {
+  my ($bug_id, @titles) = @_;
+  my @texts = push_commits(@titles);
+  $t->json_has("/bugs/$bug_id/id");
+  my $comment_id = $t->tx->res->json->{bugs}->{$bug_id}->{id};
+  return ($comment_id, join "\n\n", @texts);
 }
 
 sub check_bug {
@@ -557,5 +564,17 @@ my ($word_comment_id, $word_expected)
   = push_titles($word_bug_id, "Bug $word_bug_id - Revert button styling fix");
 check_bug($word_bug_id, $word_comment_id, $word_expected . $comment_trailer,
   'RESOLVED');
+
+# A single push whose commits reference different bugs (e.g. a landed PR
+# stack) must comment on and close every bug.
+my @stack_bug_ids
+  = map { create_test_bug("Test GitHub Push Commenting (stack $_)") } 1 .. 2;
+my @stack_texts = push_commits(map {"Bug $_ - Stacked change"} @stack_bug_ids);
+my $stack_bugs  = $t->tx->res->json->{bugs};
+foreach my $i (0 .. $#stack_bug_ids) {
+  my $stack_bug_id = $stack_bug_ids[$i];
+  check_bug($stack_bug_id, $stack_bugs->{$stack_bug_id}->{id},
+    $stack_texts[$i] . $comment_trailer, 'RESOLVED');
+}
 
 done_testing();
