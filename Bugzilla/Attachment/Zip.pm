@@ -32,12 +32,13 @@ sub attachments_for_bug {
   my $attachments
     = Bugzilla::Attachment->get_attachments_by_bug($bug, {exclude_obsolete => 1});
 
-  # get_attachments_by_bug checks privacy on the ids and then loads the rows
-  # in a second query, so check it again on the rows as loaded, as the bug
-  # page does.
+  # get_attachments_by_bug checks privacy and obsolescence on the ids and then
+  # loads the rows in a second query, so check both again on the rows as
+  # loaded, as the bug page does.
   return [
     grep {
-      $_->datasize
+           $_->datasize
+        && !$_->isobsolete
         && (!$_->isprivate || $user->is_insider || $_->attacher->id == $user->id)
     } @$attachments
   ];

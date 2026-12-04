@@ -152,8 +152,8 @@ my $bug        = new_bug();
 my $public_id  = attach($bug, $admin, 'public.txt',  "public\n");
 my $private_id = attach($bug, $admin, 'private.txt', "private\n", private => 1);
 my $own_id     = attach($bug, $attacher, 'own.txt',  "own\n",     private => 1);
-attach($bug, $admin, 'obsolete.txt', "old\n",  obsolete => 1);
-attach($bug, $admin, 'deleted.txt',  "gone\n", deleted  => 1);
+my $obsolete_id = attach($bug, $admin, 'obsolete.txt', "old\n", obsolete => 1);
+attach($bug, $admin, 'deleted.txt', "gone\n", deleted => 1);
 
 my $secure_bug = new_bug($secure);
 my $secret_id  = attach($secure_bug, $admin, 'secret.txt', "secret\n");
@@ -171,14 +171,17 @@ is_deeply(
   'non-insider also gets private attachments they attached'
 );
 
-# Privacy is checked again on the loaded rows, so an attachment made private
-# after get_attachments_by_bug picked its ids is still left out.
+# Privacy and obsolescence are checked again on the loaded rows, so an
+# attachment made private or obsolete after get_attachments_by_bug picked its
+# ids is still left out.
 {
   no warnings 'redefine';
-  local *Bugzilla::Attachment::get_attachments_by_bug
-    = sub { Bugzilla::Attachment->new_from_list([$public_id, $private_id]) };
+  local *Bugzilla::Attachment::get_attachments_by_bug = sub {
+    Bugzilla::Attachment->new_from_list([$public_id, $private_id, $obsolete_id]);
+  };
   is_deeply(zip_ids_for($outsider, $bug),
-    [$public_id], 'private rows are dropped even when the id query let them in');
+    [$public_id],
+    'private and obsolete rows are dropped even when the id query let them in');
 }
 
 # attachment.cgi checks the bug with Bugzilla::Bug->check before asking for
