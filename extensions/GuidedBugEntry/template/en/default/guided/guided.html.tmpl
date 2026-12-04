@@ -65,7 +65,8 @@
   </div>
   <footer id="page-footer">
     <p>
-      <a id="advanced-link" href="[% basepath FILTER none %]enter_bug.cgi?format=__default__">
+      <a id="advanced-link" href="[% basepath FILTER none %]enter_bug.cgi?format=__default__
+        [%~ IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
         <img src="[% basepath FILTER none %]extensions/GuidedBugEntry/web/images/advanced.png"
             width="16" height="16">
         <span>Switch to the standard [% terms.bug %] entry form</span>
@@ -177,8 +178,9 @@
   <div id="prod-comp-search-main">
     [% PROCESS prodcompsearch/form.html.tmpl
       input_label = "Find product:"
-      format      = "guided"
-      script_name = "enter_bug.cgi" %]
+      format            = "guided"
+      creation_callback = creation_callback
+      script_name       = "enter_bug.cgi" %]
   </div>
   <table id="other-products">
   [% FOREACH cls = classifications %]
