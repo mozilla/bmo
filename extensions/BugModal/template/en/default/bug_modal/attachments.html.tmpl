@@ -12,6 +12,8 @@
   # obsolete_attachments: count of obsolete attachment objects
   # external_attachments: count of non-obsolete external attachments
   # external_attachments_total: count of all external attachments (incl. obsolete)
+  # downloadable_attachments: count of active attachments with data, i.e. the
+  #   ones the "Download All (ZIP)" button gets
   # attachment_hide_types: hash of content types hidden behind "Show External"
   #%]
 
@@ -104,6 +106,11 @@
       <a href="[% basepath FILTER none %]attachment.cgi?bugid=[% bug.id FILTER uri %]&amp;action=enter" id="attachments-add-link">
         <button type="button" role="none" id="attachments-add-btn" class="secondary">Attach New File</button>
       </a>
+    [% END %]
+    [% IF user.id && downloadable_attachments %]
+      [%# A plain button, not a form: this template sits inside #changeform. %]
+      <button type="button" id="attachments-zip-btn" class="secondary"
+              data-href="[% basepath FILTER none %]attachment.cgi?bugid=[% bug.id FILTER uri %]&amp;action=zip">Download All (ZIP)</button>
     [% END %]
     [% IF external_attachments_total %]
       <button type="button" id="attachments-external-btn" class="secondary">Show External</button>

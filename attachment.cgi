@@ -24,6 +24,7 @@ use Bugzilla::Bug;
 use Bugzilla::Field;
 use Bugzilla::Attachment;
 use Bugzilla::Attachment::PatchReader;
+use Bugzilla::Attachment::Zip;
 use Bugzilla::Token;
 use Bugzilla::Keyword;
 use Bugzilla::Hook;
@@ -91,6 +92,12 @@ elsif ($action eq "diff") {
 }
 elsif ($action eq "viewall") {
   viewall();
+}
+elsif ($action eq "zip") {
+
+  # Building a ZIP of every attachment is costly, so anonymous users may not.
+  Bugzilla->login(LOGIN_REQUIRED);
+  zip_all();
 }
 elsif ($action eq "enter") {
   Bugzilla->login(LOGIN_REQUIRED);
@@ -494,6 +501,34 @@ sub viewall {
   # Generate and return the UI (HTML page) from the appropriate template.
   $template->process("attachment/show-multiple.html.tmpl", $vars)
     || ThrowTemplateError($template->error());
+}
+
+# Download every attachment of a bug the user can access, except obsolete
+# ones, as a single ZIP file. The ZIP is served as a download, never inline,
+# so it does not need the attachment_base host.
+sub zip_all {
+  my $bug = Bugzilla::Bug->check({id => scalar $cgi->param('bugid'), cache => 1});
+
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($bug);
+  Bugzilla::Attachment::Zip->check_size($attachments);
+  my $zip_ref = Bugzilla::Attachment::Zip->build($attachments);
+
+  foreach my $attachment (@$attachments) {
+    Bugzilla->log_user_request($bug->id, $attachment->id, 'attachment-get');
+  }
+
+  # A ZIP is binary: send no charset, as view() does.
+  $cgi->charset('');
+  my $filename = 'bug-' . $bug->id . '-attachments.zip';
+  print $cgi->header(
+    -type                   => 'application/zip',
+    -content_disposition    => qq{attachment; filename="$filename"},
+    -content_length         => length($$zip_ref),
+    -Cache_Control          => 'no-store, private',
+    -X_Content_Type_Options => 'nosniff',
+  );
+  disable_utf8();
+  print $$zip_ref;
 }
 
 # Display a form for entering a new attachment.
