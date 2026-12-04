@@ -367,7 +367,11 @@ sub push_comment {
   $auto_user->{groups} = [Bugzilla::Group->get_all];
   Bugzilla->set_user($auto_user);
 
+  # Update every bug in one transaction so a failure on any of them rolls back
+  # the whole push; a GitHub redelivery then cannot duplicate comments on bugs
+  # that were already updated. Bugmail is sent only after the commit.
   my $dbh = Bugzilla->dbh;
+  my @updated_bug_ids;
   $dbh->bz_start_transaction;
 
   # Actually create the comments in this loop
@@ -461,11 +465,14 @@ sub push_comment {
     my $comments       = $bug->comments({order => 'newest_to_oldest'});
     my $new_comment_id = $comments->[0]->id;
 
-    $dbh->bz_commit_transaction;
-
     $update_bugs{$bug_id} = {id => $new_comment_id, text => $comment_text};
+    push @updated_bug_ids, $bug_id;
+  }
 
-    # Send mail
+  $dbh->bz_commit_transaction;
+
+  # Send mail
+  foreach my $bug_id (@updated_bug_ids) {
     Bugzilla::BugMail::Send($bug_id, {changer => Bugzilla->user});
   }
 
