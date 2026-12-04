@@ -31,9 +31,12 @@ use Mojo::JSON         qw(encode_json);
 use Test2::Tools::Mock qw(mock);
 use Test::More;
 
+use Bugzilla::Component;
 use Bugzilla::Extension::PhabBugz::Constants;
 use Bugzilla::Extension::PhabBugz::Feed;
 use Bugzilla::Extension::PhabBugz::Util qw(is_attachment_phab_revision);
+use Bugzilla::Group;
+use Bugzilla::Product;
 use PhabTest::Conduit qw(:all);
 use PhabTest::Env;
 use PhabTest::Fixtures qw(:all);
@@ -351,6 +354,90 @@ sub phab_attachments {
     [sort $project->{phid}, $project2->{phid}],
     'new policy covers both groups'
   );
+}
+
+# Triage owner of a private bug is CC'd (and so subscribed) when a revision
+# is first attached, if they are in mozilla-employee-confidential
+SKIP: {
+  my $confidential
+    = Bugzilla::Group->new({name => 'mozilla-employee-confidential'});
+  skip 'mozilla-employee-confidential group required', 9 if !$confidential;
+
+  my $group = $env->bug_group('triage');
+  $conduit->add_project(project_obj(name => 'bmo-' . $group->name));
+  $env->add_to_group($author, $group);
+
+  my $owner      = $env->bmo_user('triage-owner');
+  my $owner_phab = $env->link_user($owner);
+  $env->add_to_group($owner, $confidential);
+  my $outsider = $env->bmo_user('triage-outsider');
+  $env->link_user($outsider);
+
+  # Every bug from $env->bug is in Firefox :: General, so point its triage
+  # owner at our user for this block only.
+  my $component = Bugzilla::Component->new({
+    product => Bugzilla::Product->new({name => 'Firefox'}),
+    name    => 'General'
+  });
+  my $set_triage_owner = sub {
+    my ($login) = @_;
+    my $restore = Bugzilla->set_user($env->admin, scope_guard => 1);
+    my $fresh   = Bugzilla::Component->new($component->id);
+    $fresh->set_triage_owner($login);
+    $fresh->update;
+  };
+  my $original_owner = $component->triage_owner;
+  my $restore_owner
+    = sub { $set_triage_owner->($original_owner ? $original_owner->login : '') };
+  $env->on_teardown($restore_owner);
+  $set_triage_owner->($owner->login);
+
+  my $is_cc = sub {
+    my ($bug, $user) = @_;
+    return grep { $_->id == $user->id } @{Bugzilla::Bug->new($bug->id)->cc_users};
+  };
+
+  my $bug = $env->bug(groups => [$group]);
+  start_scenario();
+  my $raw = revision(bug_id => $bug->id);
+  story(object_phid => $raw->{phid}, text => updated_text($raw));
+  ok(!run_feed(), 'feed_query for a new revision on a private bug');
+  ok($is_cc->($bug, $owner), 'confidential triage owner CC\'d');
+  my ($subscribers_set)
+    = grep { $_->{type} eq 'subscribers.set' }
+    $conduit->transactions_for($raw->{phid});
+  ok(
+    (grep { $_ eq $owner_phab->{phid} } @{$subscribers_set->{value} // []}),
+    'confidential triage owner subscribed to the revision'
+  );
+
+  # Removing themselves from the CC list sticks on later revision changes
+  $dbh->do('DELETE FROM cc WHERE bug_id = ? AND who = ?',
+    undef, $bug->id, $owner->id);
+  start_scenario();
+  story(object_phid => $raw->{phid}, text => updated_text($raw));
+  ok(!run_feed(), 'second story for the same revision');
+  ok(!$is_cc->($bug, $owner), 'triage owner not CC\'d again');
+
+  # A triage owner outside mozilla-employee-confidential is not CC'd
+  $set_triage_owner->($outsider->login);
+  my $other_bug = $env->bug(groups => [$group]);
+  start_scenario();
+  my $other_raw = revision(bug_id => $other_bug->id);
+  story(object_phid => $other_raw->{phid}, text => updated_text($other_raw));
+  ok(!run_feed(), 'feed_query with a non-confidential triage owner');
+  ok(!$is_cc->($other_bug, $outsider), 'non-confidential triage owner not CC\'d');
+
+  # Public bugs are left alone
+  $set_triage_owner->($owner->login);
+  my $public_bug = $env->bug;
+  start_scenario();
+  my $public_raw = revision(bug_id => $public_bug->id);
+  story(object_phid => $public_raw->{phid}, text => updated_text($public_raw));
+  ok(!run_feed(), 'feed_query for a revision on a public bug');
+  ok(!$is_cc->($public_bug, $owner), 'triage owner not CC\'d on a public bug');
+
+  $restore_owner->();
 }
 
 # Invalid bug id, or a bug the author cannot see
