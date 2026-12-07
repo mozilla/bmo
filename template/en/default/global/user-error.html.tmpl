@@ -1056,10 +1056,6 @@
     [% title = "Invalid Attachment ID" %]
     The attachment id [% attach_id FILTER html %] is invalid.
 
-  [% ELSIF error == "invalid_auth_method" %]
-    [% title = "Invalid Authentication Method" %]
-    API key authentication is required.
-
   [% ELSIF error == "invalid_params" %]
     [% title = "Invalid Params" %]
     API method received invalid params: [% type_error FILTER html %]
