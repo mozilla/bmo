@@ -12,6 +12,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 
 use MIME::Base64 qw(encode_base64);
 use Test::Mojo;
@@ -22,7 +23,7 @@ my $admin_api_key        = $config->{admin_user_api_key};
 my $unprivileged_api_key = $config->{unprivileged_user_api_key};
 my $url                  = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # Allow 1 redirect max
 $t->ua->max_redirects(1);

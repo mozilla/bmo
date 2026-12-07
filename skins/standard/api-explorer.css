@@ -1,0 +1,28 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * This Source Code Form is "Incompatible With Secondary Licenses", as
+ * defined by the Mozilla Public License, v. 2.0. */
+
+/* REST API Explorer (pages/api_explorer.html.tmpl). Swagger UI ships its
+ * own light and dark themes. js/api-explorer.js turns the dark one on by
+ * setting html.dark-mode to follow prefers-color-scheme, as BMO does. These
+ * rules put Swagger UI's page-level surfaces on BMO's colours so it sits in
+ * the page instead of on a panel of its own. Load after swagger-ui.css. */
+
+html.dark-mode {
+  background-color: var(--application-background-color);
+}
+
+.swagger-ui,
+html.dark-mode .swagger-ui {
+  background: transparent;
+}
+
+.swagger-ui .scheme-container,
+html.dark-mode .swagger-ui .scheme-container {
+  border-radius: var(--primary-region-border-radius);
+  background: var(--primary-region-background-color);
+  box-shadow: var(--primary-region-box-shadow);
+}

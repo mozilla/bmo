@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use MIME::Base64 qw(encode_base64 decode_base64);
 use QA::Util qw(get_config random_string);
+use QA::OpenAPI qw(validate_responses);
 use QA::REST::Util qw(api_headers create_test_bugs);
 
 use Test::Mojo;
@@ -27,7 +28,7 @@ use Test::More;
 my $config = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 use constant INVALID_BUG_ID    => -1;

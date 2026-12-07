@@ -20,6 +20,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use DateTime;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(STANDARD_BUG_TESTS PRIVATE_BUG_USER);
 use QA::REST::Util qw(api_headers);
 
@@ -29,7 +30,7 @@ use Test::More;
 my $config = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 my $creation_time;

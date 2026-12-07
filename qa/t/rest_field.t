@@ -19,6 +19,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 use List::Util qw(first);
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::REST::Util qw(api_headers rest_get_url);
 
 use Test::Mojo;
@@ -79,7 +80,7 @@ sub get_products_from_field {
 my @ALL_FIELDS     = ALL_FIELDS();
 my @PRODUCT_FIELDS = PRODUCT_FIELDS;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 # Fetch all fields (anonymously) and validate their structure.

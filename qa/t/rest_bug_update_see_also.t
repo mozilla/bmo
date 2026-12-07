@@ -20,6 +20,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 use QA::Tests qw(PRIVATE_BUG_USER STANDARD_BUG_TESTS);
 use QA::REST::Util qw(api_headers);
 
@@ -29,7 +30,7 @@ use Test::More;
 my $config = get_config();
 my $url     = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 $t->ua->max_redirects(1);
 
 my $bug_url = 'https://bugzilla-dev.allizom.org/show_bug.cgi?id=100';

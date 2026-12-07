@@ -12,6 +12,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use QA::Util qw(get_config);
+use QA::OpenAPI qw(validate_responses);
 
 use Test::Mojo;
 use Test::More;
@@ -20,7 +21,7 @@ my $config             = get_config();
 my $admin_user_api_key = $config->{'admin_user_api_key'};
 my $url                = Bugzilla->localconfig->urlbase;
 
-my $t = Test::Mojo->new();
+my $t = validate_responses(Test::Mojo->new());
 
 # No products specified should only include Firefox for this test
 $t->get_ok(
