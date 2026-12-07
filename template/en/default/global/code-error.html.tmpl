@@ -50,6 +50,16 @@
     [% END %]
     It also must not contain any illegal characters.
 
+  [% ELSIF error == "attachment_zip_failed" %]
+    [% title = "ZIP Creation Failed" %]
+    The attachments could not be packed into a ZIP file:
+    [% zip_error FILTER html %]
+
+  [% ELSIF error == "attachment_zip_missing_data" %]
+    [% title = "Attachment Data Missing" %]
+    The data of attachment [% attach_id FILTER html %] could not be read,
+    so no ZIP file was made.
+
   [% ELSIF error == "authres_unhandled" %]
     The result value of [% value FILTER html %] was not handled by
     the login code.
