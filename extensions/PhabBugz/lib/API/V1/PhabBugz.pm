@@ -15,6 +15,7 @@ use Bugzilla::Constants;
 use Bugzilla::Error;
 use Bugzilla::Group;
 use Bugzilla::Logging;
+use Bugzilla::Product;
 use Bugzilla::User;
 use Bugzilla::Util qw(trim);
 use Bugzilla::API::V1::Util qw(render_options);
@@ -46,6 +47,10 @@ sub setup_routes {
   $r->post('/pulsebot/bug/:id/comment')
     ->to('PhabBugz::API::V1::PhabBugz#add_comment');
   $r->put('/pulsebot/bug')->to('PhabBugz::API::V1::PhabBugz#update_bugs');
+  $r->get('/pulsebot/product/milestones')
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
+  $r->get('/pulsebot/product/#product/milestones')
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
 
   # Bug permission checks, for Phabricator
   $r->get('/phabbugz/check_bug/:bug_id/:user_id' =>
@@ -113,13 +118,54 @@ sub get_bugs {
     }
 
     if ($user->login eq PULSEBOT_AUTOMATION_USER) {
-      $result->{status} = $bug->bug_status;
+      $result->{status}           = $bug->bug_status;
+      $result->{product}          = $bug->product;
+      $result->{target_milestone} = $bug->target_milestone;
     }
 
     push @results, $result;
   }
 
   $self->render(json => {bugs => \@results});
+}
+
+sub get_milestones {
+  my ($self) = @_;
+  Bugzilla->usage_mode(USAGE_MODE_MOJO_REST);
+
+  my $user = $self->bugzilla->login;
+  $user->id || return $self->user_error('login_required');
+
+  # Must be permitted automation user to access this endpoint
+  if ($user->login ne PULSEBOT_AUTOMATION_USER) {
+    return $self->user_error('login_required');
+  }
+
+  # Upgrade user permissions to retrieve milestones for any product
+  $user->{groups}       = [Bugzilla::Group->get_all];
+  $user->{bless_groups} = [Bugzilla::Group->get_all];
+
+  my $product_name = $self->param('product');
+  (defined $product_name && trim($product_name) ne '')
+    || ThrowCodeError('param_required', {param => 'product'});
+
+  my $product = Bugzilla::Product->check({name => trim($product_name)});
+
+  # Milestones ordered by sortkey then name
+  my @milestones = map { {
+    id        => 0 + $_->id,
+    name      => $_->name,
+    sort_key  => 0 + $_->sortkey,
+    is_active => ($_->is_active ? \1 : \0),
+  } } @{$product->milestones};
+
+  $self->render(
+    json => {
+      product           => $product->name,
+      default_milestone => $product->default_milestone,
+      milestones        => \@milestones,
+    }
+  );
 }
 
 sub get_comments {
@@ -242,7 +288,7 @@ sub update_bugs {
   }
 
   # Strictly prohibit the user from changing any fields
-  # other than ones allowed for the user. 
+  # other than ones allowed for the user.
   my $allowed_params = {};
   foreach my $param (keys %{$params}) {
     foreach my $field (@allowed_fields) {
