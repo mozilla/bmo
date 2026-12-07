@@ -352,11 +352,6 @@ $(function() {
         updateAttachmentRows();
     }
 
-    $('#attachments-zip-btn').click(function(event) {
-        event.preventDefault();
-        window.location.href = this.dataset.href;
-    });
-
     // top btn
     $('#top-btn')
         .click(function(event) {

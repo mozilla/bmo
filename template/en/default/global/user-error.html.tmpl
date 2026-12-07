@@ -279,6 +279,10 @@
     [% title = "Attachment Deletion Disabled" %]
     Attachment deletion is disabled on this installation.
 
+  [% ELSIF error == "attachment_zip_disabled" %]
+    [% title = "ZIP Download Disabled" %]
+    Downloading attachments as a ZIP file is disabled on this installation.
+
   [% ELSIF error == "attachment_zip_empty" %]
     [% title = "No Attachments To Download" %]
     This [% terms.bug %] has no attachments you can download.

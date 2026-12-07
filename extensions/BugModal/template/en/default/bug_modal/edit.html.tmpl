@@ -57,19 +57,12 @@
   # every external attachment happens to be obsolete.
   external_attachments_total = 0;
   # downloadable_attachments matches what attachment.cgi?action=zip serves:
-  # active attachments whose data has not been deleted.
+  # active, non-external attachments whose data has not been deleted.
   downloadable_attachments = 0;
-
-  attachment_hide_types = {};
-  IF Param('attachment_hide_content_types');
-    FOREACH _type IN Param('attachment_hide_content_types').split('[,\s]+');
-      attachment_hide_types.$_type = 1 IF _type;
-    END;
-  END;
 
   FOREACH attachment IN bug.attachments;
     NEXT IF attachment.isprivate && !(user.is_insider || attachment.attacher.id == user.id) ;
-    is_external = attachment_hide_types.${attachment.contenttype} ? 1 : 0;
+    is_external = attachment.is_external;
     IF is_external;
       external_attachments_total = external_attachments_total + 1;
     END;
@@ -77,7 +70,7 @@
       obsolete_attachments = obsolete_attachments + 1;
     ELSE;
       active_attachments = active_attachments + 1;
-      IF attachment.datasize;
+      IF attachment.datasize && !is_external;
         downloadable_attachments = downloadable_attachments + 1;
       END;
       IF is_external;
@@ -1449,7 +1442,6 @@
         external_attachments = external_attachments
         external_attachments_total = external_attachments_total
         downloadable_attachments = downloadable_attachments
-        attachment_hide_types = attachment_hide_types
     %]
   [% END %]
 [% END %]

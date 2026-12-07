@@ -25,6 +25,7 @@ use Bugzilla::Constants;
 use Bugzilla::Group;
 use Bugzilla::Test::Util  qw(create_bug create_group create_user);
 use Encode                qw(decode);
+use IO::Compress::Zip     qw(:zip_method);
 use IO::Uncompress::Unzip qw($UnzipError);
 use Mojo::UserAgent;
 BEGIN { Bugzilla->extensions }
@@ -85,9 +86,11 @@ sub new_bug {
   return Bugzilla::Bug->new($bug->id);
 }
 
-# Attaches $data to $bug as $submitter. isprivate, isobsolete and a deleted
-# (zero) size are set straight in the DB: the point here is reading them,
-# not the rules for setting them.
+# Attaches $data to $bug as $submitter. isprivate, isobsolete, a deleted
+# (zero) size and a content type other than application/octet-stream
+# ($flags{mimetype}) are set straight in the DB: the point here is reading
+# them, not the rules for setting them (only phab-bot may create a
+# text/x-phabricator-request attachment, for one).
 sub attach {
   my ($bug, $submitter, $filename, $data, %flags) = @_;
   Bugzilla->set_user($submitter);
@@ -109,6 +112,9 @@ sub attach {
   $dbh->do("UPDATE attachments SET $set{$_} WHERE attach_id = ?",
     undef, $attachment->id)
     for grep { $flags{$_} } sort keys %set;
+  $dbh->do('UPDATE attachments SET mimetype = ? WHERE attach_id = ?',
+    undef, $flags{mimetype}, $attachment->id)
+    if $flags{mimetype};
   return $attachment->id;
 }
 
@@ -124,14 +130,23 @@ sub zip_ids_for {
 
 # name => data of every member of the ZIP in $zip_ref.
 sub unzip_members {
-  my ($zip_ref) = @_;
+  return _unzip($_[0], sub { local $/; readline($_[0]) // '' });
+}
+
+# name => the compression method of every member of the ZIP in $zip_ref.
+sub member_methods {
+  return _unzip($_[0], sub { $_[1]->{MethodID} });
+}
+
+# name => $value_of->($unzip, $header) for every member of the ZIP in $zip_ref.
+sub _unzip {
+  my ($zip_ref, $value_of) = @_;
   my $unzip = IO::Uncompress::Unzip->new($zip_ref) or die "unzip: $UnzipError";
   my %members;
   my $status = 1;
   while ($status > 0) {
-    my $name = decode('UTF-8', $unzip->getHeaderInfo->{Name});
-    local $/;
-    $members{$name} = <$unzip> // '';
+    my $header = $unzip->getHeaderInfo;
+    $members{decode('UTF-8', $header->{Name})} = $value_of->($unzip, $header);
     $status = $unzip->nextStream;
   }
   die "unzip: $UnzipError" if $status < 0;
@@ -170,6 +185,26 @@ is_deeply(
   [$public_id, $own_id],
   'non-insider also gets private attachments they attached'
 );
+
+# External attachments hold only a URL, so they are left out.
+{
+  local Bugzilla->params->{attachment_hide_content_types}
+    = 'text/x-github-pull-request, text/x-phabricator-request';
+  my $external = new_bug();
+  my $file_id  = attach($external, $admin, 'file.txt', "file\n");
+  attach(
+    $external, $admin, 'pr',
+    'https://github.com/mozilla/bmo/pull/1',
+    mimetype => 'text/x-github-pull-request'
+  );
+  attach(
+    $external, $admin, 'D1',
+    'https://phabricator.services.mozilla.com/D1',
+    mimetype => 'text/x-phabricator-request'
+  );
+  is_deeply(zip_ids_for($outsider, $external),
+    [$file_id], 'external attachments are not in the ZIP');
+}
 
 # Privacy and obsolescence are checked again on the loaded rows, so an
 # attachment made private or obsolete after get_attachments_by_bug picked its
@@ -277,6 +312,43 @@ is_deeply(
   );
   ok(!grep({ defined $_->{data} } @$attachments),
     'building the ZIP leaves no attachment data cached in memory');
+}
+
+# Data that is already compressed is stored as is; the rest is deflated.
+{
+  my $mixed = new_bug();
+  my $png
+    = attach($mixed, $admin, 'shot.png', 'png' x 100, mimetype => 'image/png');
+  my $text
+    = attach($mixed, $admin, 'log.txt', 'log' x 100, mimetype => 'text/plain');
+  my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($mixed);
+  is_deeply(
+    member_methods(Bugzilla::Attachment::Zip->build($attachments)),
+    {"$png-shot.png" => ZIP_CM_STORE, "$text-log.txt" => ZIP_CM_DEFLATE},
+    'image stored, text deflated'
+  );
+}
+
+###############################################################################
+# Rate limit
+###############################################################################
+
+SKIP: {
+  skip 'no memcached: rate limits are not enforced', 3
+    unless Bugzilla->memcached->{memcached};
+
+  local Bugzilla->params->{rate_limit_active} = 1;
+  local Bugzilla->params->{rate_limit_rules}  = '{"attachment_zip":[2,60]}';
+  my $user
+    = create_user('attachzip-ratelimit-' . time . '@mozilla.example', $PASSWORD);
+  Bugzilla->set_user($user);
+  my $check = sub {
+    error_of(sub { Bugzilla::Attachment::Zip->check_rate_limit });
+  };
+  is($check->(), undef, 'first ZIP within the limit');
+  is($check->(), undef, 'second ZIP within the limit');
+  like($check->(), qr/exceeded the rate limit/, 'third ZIP refused');
+  Bugzilla->set_user($admin);
 }
 
 ###############################################################################
@@ -390,24 +462,24 @@ SKIP: {
   isnt($res->headers->content_type // '',
     'application/zip', 'anonymous: no ZIP, login is required');
 
-  # The button is shown only when the ZIP would hold something.
+  # The link is shown only when the ZIP would hold something.
   my $deleted_only = new_bug();
   attach($deleted_only, $admin, 'gone.txt', "gone\n", deleted => 1);
-  my $ua         = $agent_for->($outsider);
-  my $zip_button = sub {
+  my $ua       = $agent_for->($outsider);
+  my $zip_link = sub {
     my ($bug) = @_;
     return $ua->get("$ENV{BZ_BASE_URL}show_bug.cgi?id=" . $bug->id)
-      ->result->dom->at('#attachments-zip-btn');
+      ->result->dom->at('a#attachments-zip-link');
   };
-  my $button = $zip_button->($bug);
-  ok($button, 'button shown on a bug with attachments');
+  my $link = $zip_link->($bug);
+  ok($link, 'link shown on a bug with attachments');
   like(
-    $button ? $button->attr('data-href') : '',
+    $link ? $link->attr('href') : '',
     qr{attachment\.cgi\?bugid=@{[$bug->id]}&action=zip$},
     'and it points at the ZIP of that bug'
   );
-  ok(!$zip_button->($deleted_only),
-    'no button when the only active attachment is deleted');
+  ok(!$zip_link->($deleted_only),
+    'no link when the only active attachment is deleted');
 }
 
 done_testing;

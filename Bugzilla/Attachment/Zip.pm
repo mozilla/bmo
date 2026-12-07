@@ -16,16 +16,26 @@ use Bugzilla::Error;
 use Bugzilla::Util qw(datetime_from);
 
 use Encode            qw(encode);
-use IO::Compress::Zip qw($ZipError);
+use IO::Compress::Zip qw($ZipError :zip_method);
+use JSON::XS          qw(decode_json);
 use List::Util        qw(sum0);
 
 # Most filesystems cap one file name at 255 bytes.
 use constant MAX_NAME_BYTES => 255;
 
+# Content types whose data is already compressed. Deflating them again saves
+# next to nothing and costs CPU while the request waits, so they are stored.
+use constant PRECOMPRESSED_TYPES => qr{
+  ^(?: image/(?:png|jpeg|gif|webp|avif)
+     | video/
+     | application/(?:zip|gzip|x-gzip|x-bzip2|x-xz|zstd|x-7z-compressed|vnd\.rar|x-rar-compressed)
+  )$
+}x;
+
 # Returns the attachments of $bug the current user may download as a ZIP:
 # those get_attachments_by_bug lets them see, minus obsolete and deleted
-# ones. The caller must already have checked that the user can see $bug
-# (Bugzilla::Bug->check does).
+# ones, and minus external ones, whose data is only a URL. The caller must
+# already have checked that the user can see $bug (Bugzilla::Bug->check does).
 sub attachments_for_bug {
   my ($class, $bug) = @_;
   my $user = Bugzilla->user;
@@ -38,10 +48,36 @@ sub attachments_for_bug {
   return [
     grep {
            $_->datasize
+        && !$_->is_external
         && !$_->isobsolete
         && (!$_->isprivate || $user->is_insider || $_->attacher->id == $user->id)
     } @$attachments
   ];
+}
+
+# Throws the rate_limit user error once the current user has asked for more
+# ZIPs than the attachment_zip rule in the rate_limit_rules param allows.
+# Each build ties up a web worker, so this caps how many one user can start.
+# Unlike Bugzilla->check_rate_limit it does not block the client's IP, which
+# would lock everyone behind it out of the whole site for an hour: only the
+# ZIP download is refused.
+sub check_rate_limit {
+  my ($class) = @_;
+  my $params = Bugzilla->params;
+  return unless $params->{rate_limit_active};
+
+  my $limit = decode_json($params->{rate_limit_rules})->{attachment_zip}
+    or return;
+  my $user_id = Bugzilla->user->id;
+  if (Bugzilla->memcached->should_rate_limit("attachment_zip:$user_id", @$limit))
+  {
+    my $full_limit = join '/', @$limit;
+    Bugzilla->audit(
+      "[rate_limit] action=refuse, user_id=$user_id, limit=$full_limit, name=attachment_zip"
+    );
+    ThrowUserError('rate_limit');
+  }
+  return;
 }
 
 # Throws a user error unless there is something to download and its total
@@ -99,6 +135,13 @@ sub build {
       Name => encode('UTF-8', $class->member_name($attachment)),
       Time => datetime_from($attachment->attached)->epoch,
       Efs  => 1,
+
+      # Set for every member: newStream() keeps the previous member's
+      # Method, so leaving out ZIP_CM_DEFLATE would store everything after
+      # the first precompressed attachment.
+      Method => $attachment->contenttype =~ PRECOMPRESSED_TYPES
+      ? ZIP_CM_STORE
+      : ZIP_CM_DEFLATE,
     );
 
     # IO::Compress::Zip takes the first member's header from new() and each

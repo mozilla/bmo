@@ -507,6 +507,10 @@ sub viewall {
 # ones, as a single ZIP file. The ZIP is served as a download, never inline,
 # so it does not need the attachment_base host.
 sub zip_all {
+  Bugzilla->params->{attachment_zip_max_size}
+    || ThrowUserError('attachment_zip_disabled');
+  Bugzilla::Attachment::Zip->check_rate_limit();
+
   my $bug = Bugzilla::Bug->check({id => scalar $cgi->param('bugid'), cache => 1});
 
   my $attachments = Bugzilla::Attachment::Zip->attachments_for_bug($bug);
