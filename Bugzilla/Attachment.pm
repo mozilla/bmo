@@ -45,7 +45,7 @@ use Bugzilla::Field;
 use Bugzilla::Hook;
 
 use File::Copy;
-use List::Util   qw(max);
+use List::Util   qw(any max);
 use Scalar::Util qw(weaken);
 use Storable     qw(dclone);
 
@@ -280,6 +280,25 @@ whether or not the attachment is obsolete
 
 sub isobsolete {
   return $_[0]->{isobsolete};
+}
+
+=over
+
+=item C<is_external>
+
+Returns 1 if the attachment's content type is listed in the
+C<attachment_hide_content_types> param: a link to something kept elsewhere,
+such as a GitHub pull request or a Phabricator revision, whose data is only
+its URL.
+
+=back
+
+=cut
+
+sub is_external {
+  my ($self) = @_;
+  my $types = Bugzilla->params->{attachment_hide_content_types} // '';
+  return (any { $_ eq $self->contenttype } split /[,\s]+/, $types) ? 1 : 0;
 }
 
 =over

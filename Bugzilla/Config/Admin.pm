@@ -80,6 +80,9 @@ sub default_rate_limit_rules {
     api_key_mismatch => [5,  60],
     mfa_mismatch     => [5,  60],
 
+    # Per user. Each ZIP is built in memory by a web worker.
+    attachment_zip => [5, 60],
+
     # Browsers can emit a burst of genuine CSP violation reports for a single
     # pageview, so this is deliberately looser than the page limits above.
     csp_report => [100, 60],
@@ -121,6 +124,9 @@ sub update_rate_limit_rules {
   # param predates it. Only set when missing, so an admin who has retuned it
   # from editparams.cgi keeps their value.
   $val->{csp_report} //= [100, 60];
+
+  # The same for the attachment ZIP download.
+  $val->{attachment_zip} //= [5, 60];
   return encode_json($val);
 }
 
