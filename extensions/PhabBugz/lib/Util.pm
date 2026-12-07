@@ -305,7 +305,10 @@ sub cc_triage_owner {
 
   try {
     $bug->add_cc($triage_owner);
-    INFO('Added triage owner ' . $triage_owner->login . ' to CC list');
+    INFO( 'Added triage owner '
+        . $triage_owner->login
+        . ' to CC list of bug '
+        . $bug->id);
   }
   catch {
     WARN( 'Unable to add triage owner '
