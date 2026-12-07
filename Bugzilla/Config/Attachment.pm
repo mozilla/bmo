@@ -27,6 +27,12 @@ sub get_param_list {
       checker => \&check_maxattachmentsize
     },
     {
+      name    => 'attachment_zip_max_size',
+      type    => 't',
+      default => '51200',
+      checker => \&check_numeric
+    },
+    {
       name    => 'attachment_storage',
       type    => 's',
       choices => ['database', 'filesystem', 's3', 'google'],
