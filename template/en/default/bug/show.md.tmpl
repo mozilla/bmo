@@ -23,19 +23,10 @@
 
 [% PROCESS "global/field-descs.none.tmpl" %]
 
-[% detail_fields = [
-     'alias', 'bug_type', 'bug_status', 'resolution', 'dup_id',
-     'product', 'component', 'version', 'rep_platform', 'op_sys',
-     'priority', 'bug_severity', 'target_milestone',
-     'reporter', 'assigned_to', 'qa_contact',
-     'keywords', 'status_whiteboard', 'bug_file_loc',
-     'dependson', 'blocked', 'regressed_by', 'regresses', 'see_also',
-     'creation_ts', 'delta_ts',
-   ] %]
-[% bug_list_fields = { dependson => 1, blocked => 1,
-                       regressed_by => 1, regresses => 1 } %]
-[% user_fields = { reporter => 1, assigned_to => 1, qa_contact => 1 } %]
-[% time_fields = { creation_ts => 1, delta_ts => 1 } %]
+[%# The Details section lists bug.fields, as bug/show.xml.tmpl does, so
+  # custom fields are included, each rendered by its field type. The bug
+  # id and summary are left out since they are in the heading. %]
+[% skip_fields = { bug_id => 1, short_desc => 1, classification_id => 1 } %]
 
 [% bug_docs = [] %]
 [% FOREACH bug = bugs %]
@@ -54,11 +45,30 @@ Error: [% bug.error %]
 # [% terms.Bug %] [%+ bug.bug_id %][% IF displayfields.short_desc %] - [% bug.short_desc FILTER strip_control_chars %][% END %]
 
 [%+ urlbase %]show_bug.cgi?id=[% bug.bug_id %]
+  [% detail_fields = [] %]
+  [% FOREACH field = bug.fields %]
+    [% detail_fields.push(field)
+         IF displayfields.$field && !skip_fields.$field %]
+  [% END %]
+  [%# Extensions add fields that are not in bug.fields by pushing their
+    # names onto detail_fields. %]
+  [% CALL Hook.process('fields', 'bug/show.md.tmpl') %]
   [% details = [] %]
   [% FOREACH field = detail_fields %]
-    [% NEXT UNLESS displayfields.$field %]
-    [% value = PROCESS field_value %]
-    [% details.push("- **" _ field_descs.$field _ ":** " _ value) IF value.length %]
+    [% rendered = PROCESS field_value %]
+    [% NEXT UNLESS rendered.length %]
+    [% details.push("- **" _ (field_descs.$field || field) _ ":** "
+                    _ rendered) %]
+  [% END %]
+  [% IF displayfields.group %]
+    [% group_names = [] %]
+    [% FOREACH g = bug.groups_in %]
+      [% group_names.push(g.name) %]
+    [% END %]
+    [% IF group_names.size %]
+      [% details.push("- **" _ field_descs.bug_group _ ":** "
+                      _ group_names.join(", ")) %]
+    [% END %]
   [% END %]
   [% IF details.size %]
 
@@ -97,36 +107,58 @@ Error: [% bug.error %]
 
       [%# Only Markdown comments are rendered as Markdown on the bug page
         # (see renderMarkdown in Bugzilla/Template.pm); any other comment
-        # becomes an indented code block so its text stays literal. %]
+        # becomes an indented code block so its text stays literal.
+        # Every body is then quoted, so that a comment line such as
+        # "### Comment 5 - ..." or "## Flags" cannot pass for part of the
+        # document's own structure. %]
 [%+ comment.body_full FILTER strip_control_chars
-      FILTER indent(comment.is_markdown && Param('use_markdown') ? 0 : 4) %]
+      FILTER indent(comment.is_markdown && Param('use_markdown') ? 0 : 4)
+      FILTER indent('> ') %]
     [% END %]
   [% END %]
 [% END %]
 
-[%# The value of one detail field, as Markdown; empty when unset. %]
+[%# The value of one detail field as Markdown, chosen by the field's type;
+  # empty when unset. %]
 [% BLOCK field_value %]
-  [% IF user_fields.$field %]
-    [% PROCESS user_name u = bug.$field %]
-  [% ELSIF time_fields.$field %]
-    [% bug.$field FILTER time("%Y-%m-%d %T %z") %]
-  [% ELSIF bug_list_fields.$field %]
+  [% type = bug_fields.$field.type %]
+  [% value = bug.$field %]
+  [% IF field == 'cc' %]
+    [%# The one USERS field that holds logins rather than users. %]
+    [% value.join(", ") FILTER email %]
+  [% ELSIF type == constants.FIELD_TYPE_BOOLEAN %]
+    [%# Core boolean fields are access settings, not bug data. %]
+  [% ELSIF type == constants.FIELD_TYPE_USER %]
+    [% PROCESS user_name u = value %]
+  [% ELSIF type == constants.FIELD_TYPE_USERS %]
+    [% names = [] %]
+    [% FOREACH u = value %]
+      [% name = PROCESS user_name %]
+      [% names.push(name) %]
+    [% END %]
+    [% names.join(", ") %]
+  [% ELSIF type == constants.FIELD_TYPE_DATETIME %]
+    [% value FILTER time("%Y-%m-%d %T %z") IF value %]
+  [% ELSIF type == constants.FIELD_TYPE_BUG_ID %]
+    [% PROCESS bug_link id = value IF value %]
+  [% ELSIF type == constants.FIELD_TYPE_BUG_LIST %]
     [% links = [] %]
-    [% FOREACH id = bug.$field %]
+    [% FOREACH id = value %]
       [% link = PROCESS bug_link %]
       [% links.push(link) %]
     [% END %]
     [% links.join(", ") %]
-  [% ELSIF field == 'dup_id' %]
-    [% PROCESS bug_link id = bug.dup_id IF bug.dup_id %]
-  [% ELSIF field == 'see_also' %]
+  [% ELSIF type == constants.FIELD_TYPE_BUG_URLS %]
     [% names = [] %]
-    [% FOREACH sa = bug.see_also %]
+    [% FOREACH sa = value %]
       [% names.push(sa.name) %]
     [% END %]
     [% names.join(", ") %]
+  [% ELSIF type == constants.FIELD_TYPE_SINGLE_SELECT && value == '---' %]
+    [%# "---" is the unset value of select fields, such as tracking flags. %]
   [% ELSE %]
-    [% bug.$field FILTER strip_control_chars %]
+    [%# Multi-select fields hold a list, other fields a scalar. %]
+    [% value.list.join(", ") FILTER strip_control_chars %]
   [% END %]
 [% END %]
 
@@ -138,9 +170,9 @@ Error: [% bug.error %]
 [% BLOCK user_name %]
   [% RETURN UNLESS u.id %]
   [% IF u.name %]
-    [% u.name %] ([% u.login FILTER email %])
+    [% u.name %] ([% u.email FILTER email %])
   [% ELSE %]
-    [% u.login FILTER email %]
+    [% u.email FILTER email %]
   [% END %]
 [% END %]
 

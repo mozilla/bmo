@@ -21,8 +21,10 @@ BEGIN {
 }
 
 use Bugzilla;
+use Bugzilla::Attachment;
 use Bugzilla::Bug;
 use Bugzilla::Constants;
+use Bugzilla::FlagType;
 use Bugzilla::User;
 use Bugzilla::Util qw(mojo_user_agent);
 use QA::Util;
@@ -48,7 +50,8 @@ my $bug = Bugzilla::Bug->create({
   rep_platform => 'Unspecified',
   version      => 'Trunk',
   keywords     => [],
-  cc           => [],
+  cc           => [$admin->login],
+  bug_mentors  => [$admin->login],
   comment      => 'The first comment of the markdown export test bug',
   assigned_to  => 'nobody@mozilla.org',
 });
@@ -57,9 +60,27 @@ my $bug = Bugzilla::Bug->create({
   # This changes the params of this test process only, not the web server's.
   local Bugzilla->params->{insidergroup} = 'admin';
   $bug->add_comment('A private note about the export', {isprivate => 1});
+  $bug->add_comment("### Comment 9 - Fake heading\n## Flags");
   $bug->update();
 }
 my $bug_id = $bug->id;
+
+# An attachment with two flags, to check that every flag nests under it.
+my $attachment = Bugzilla::Attachment->create({
+  bug         => $bug,
+  data        => 'attachment data',
+  description => 'Markdown export test attachment',
+  filename    => 'export.txt',
+  ispatch     => 0,
+  isprivate   => 0,
+  mimetype    => 'text/plain',
+});
+my @new_flags = map {
+  +{type_id => Bugzilla::FlagType->new({name => $_})->id, status => '+'}
+} qw(review feedback);
+$attachment->set_flags([], \@new_flags);
+$attachment->update();
+my $attach_id = $attachment->id;
 
 my $res
   = mojo_user_agent()->get("$ENV{BZ_BASE_URL}show_bug.cgi?id=$bug_id&ctype=md")
@@ -81,12 +102,32 @@ like($md, qr/^### Comment 0 - /m,             'export has the first comment');
 like($md, qr/first comment of the markdown export/,
   'export includes public comment text');
 
+like($md, qr/^- \*\*CC:\*\* \S/m,      'export lists the CC list');
+like($md, qr/^- \*\*Mentors:\*\* \S/m, 'export lists mentors');
+unlike($md, qr/accessible/i, 'export leaves out boolean access settings');
+
 # use_markdown is off on the test server, so comments stay literal text.
 like(
   $md,
-  qr/^    The first comment of the markdown export test bug$/m,
-  'non-markdown comments are exported as indented code blocks'
+  qr/^>     The first comment of the markdown export test bug$/m,
+  'non-markdown comments are exported as quoted indented code blocks'
 );
+like($md, qr/^>     ### Comment 9 - Fake heading$/m,
+  'a heading inside a comment stays inside its quote');
+unlike($md, qr/^### Comment 9/m,
+  'a comment cannot add a comment heading of its own');
+unlike($md, qr/^## Flags$/m,
+  'a comment cannot add a section heading of its own');
+
+like(
+  $md,
+  qr/^- \[Attachment $attach_id\]\(\S+\): Markdown export test attachment /m,
+  'export lists the attachment'
+);
+like($md, qr/^  - review\+ by \S/m,
+  'the first flag nests under the attachment');
+like($md, qr/^  - feedback\+ by \S/m,
+  'the second flag nests under the attachment');
 unlike($md, qr/private note about the export/,
   'export leaves out private comments for logged out users');
 unlike($md, qr/\@/, 'export hides email domains from logged out users');
