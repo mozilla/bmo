@@ -59,8 +59,8 @@ my $submitter = Bugzilla::User->check({name => $submitter_login});
 my $where = 'submitter_id = ? AND ishidden = 0';
 my @bind  = ($submitter->id);
 if (defined $filename_prefix && length $filename_prefix) {
-  (my $escaped = $filename_prefix) =~ s/([\\%_])/\\$1/g;
-  $where .= ' AND filename LIKE ?';
+  (my $escaped = $filename_prefix) =~ s/([!%_])/!$1/g;
+  $where .= " AND filename LIKE ? ESCAPE '!'";
   push @bind, "$escaped%";
 }
 
