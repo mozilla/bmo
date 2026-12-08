@@ -187,7 +187,7 @@ sub register {
           || $query_params->param('api_key');
 
         if ($api_key_text) {
-          if (my $api_key = Bugzilla::User::APIKey->new({name => $api_key_text})) {
+          if (my $api_key = Bugzilla::User::APIKey->new_from_key($api_key_text)) {
             my $remote_ip = $c->tx->remote_address;
             if (
               (

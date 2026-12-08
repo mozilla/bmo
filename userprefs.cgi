@@ -911,6 +911,9 @@ sub SaveApiKey {
       }
       else {
         $sticky = 1 if $api_key->sticky;
+
+        # Webhook keys are never sticky.
+        $sticky = 0 if $api_key->webhook;
         $api_key->set_all(
           {description => $description, revoked => $revoked, sticky => $sticky});
         $api_key->update();
@@ -927,16 +930,18 @@ sub SaveApiKey {
   # Create a new API key if requested.
   if ($cgi->param('new_key')) {
     my $description = $cgi->param('new_description');
+    my $webhook     = $cgi->param('new_key_webhook') ? 1 : 0;
     if ($user->mfa) {
       push @mfa_events,
         {
         type        => 'create',
         reason      => 'creating an API key',
         description => $description,
+        webhook     => $webhook,
         };
     }
     else {
-      $vars->{new_key} = _create_api_key($description);
+      $vars->{new_key} = _create_api_key($description, $webhook);
     }
   }
 
@@ -966,7 +971,7 @@ sub MfaApiKey {
 
   foreach my $action (@{$event->{actions}}) {
     if ($action->{type} eq 'create') {
-      $vars->{new_key} = _create_api_key($action->{description});
+      $vars->{new_key} = _create_api_key($action->{description}, $action->{webhook});
     }
 
     elsif ($action->{type} eq 'update') {
@@ -1049,13 +1054,16 @@ sub SaveReminders {
 }
 
 sub _create_api_key {
-  my ($description) = @_;
+  my ($description, $webhook) = @_;
   my $user = Bugzilla->user;
 
-  my $key
-    = Bugzilla::User::APIKey->create({
-    user_id => $user->id, description => $description,
-    });
+  # Only a member of github-webhook-bot can sign webhooks, so only one can
+  # create a webhook key.
+  my $key = Bugzilla::User::APIKey->create({
+    user_id     => $user->id,
+    description => $description,
+    webhook     => $webhook && $user->in_group('github-webhook-bot') ? 1 : 0,
+  });
 
   Bugzilla->log_user_request(undef, undef, 'api-key-create');
 

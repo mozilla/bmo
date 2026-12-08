@@ -228,6 +228,12 @@ END
 This secret key is used to generate JWTs. It should be a long unique value.
 It should not be the same as the site_wide_secret.
 END
+  localconfig_webhook_key_secret => <<'END',
+The secrets of GitHub webhook API keys are derived from this secret key. It
+should be a long unique value, not the same as the site_wide_secret, and the
+same on every webhead. Changing it changes the secret of every webhook key.
+Until it is set, no webhook key can be created or sign a webhook.
+END
   localconfig_param_override => <<'END',
 This hash is used by BMO to override select paramater values on a per-webhead
 basis. Keys set to undef will will be set to the default value.

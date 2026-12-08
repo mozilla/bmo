@@ -80,6 +80,10 @@ use constant LOCALCONFIG_VARS => (
     default => sub { generate_random_password(64) },
   },
   {name => 'jwt_secret', default => sub { generate_random_password(64) },},
+
+  # No random default: with LOCALCONFIG_ENV, each process would make up its
+  # own, and a webhook key would only sign on the pod that created it.
+  {name => 'webhook_key_secret', default => '',},
   {
     name    => 'param_override',
     default => {

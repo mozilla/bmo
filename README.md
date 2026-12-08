@@ -178,6 +178,13 @@ different from the site_wide_secret. Changing this will invalidate all issued
 jwts, so all oauth clients will need to start over. As such it should be a
 high level of entropy, as it probably won't change for a very long time.
 
+**BMO_webhook_key_secret**  
+This secret key is used to derive the secret of each GitHub webhook API key,
+which GitHub uses to sign the webhooks it sends. While it is unset, webhook
+keys cannot be created or used. It's very important that this key is kept
+secret and it should be different from the other secrets. Changing this will
+invalidate all webhook keys, so each GitHub webhook will need its new secret.
+
 **BMO_inbound_proxies**  
 This is a list of IP addresses that we expect proxies to come from.
 This can be `*` if only the load balancer can connect to this container.

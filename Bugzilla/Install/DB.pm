@@ -24,6 +24,7 @@ use Bugzilla::BugUrl;
 use Bugzilla::Field;
 
 use Date::Parse;
+use Digest::SHA qw(sha256_hex);
 use Date::Format;
 use IO::File;
 use List::Util qw(max uniq);
@@ -862,6 +863,9 @@ sub update_table_definitions {
 
   # Bug 1806896 - xavier.lhour@gmail.com
   _migrate_flag_state_activity();
+
+  # Bug 2092676 - xavier.lhour@gmail.com
+  _add_user_api_keys_hash();
 
   # Bug 2085398 - xavier.lhour@gmail.com
   # After _migrate_flag_state_activity, so that flags with copied rows are
@@ -4678,6 +4682,45 @@ sub _add_flag_activity_who {
   # record who made the change: the setter is the best value available. Runs
   # every time, on the index above.
   $dbh->do('UPDATE flag_activity SET who = setter_id WHERE who IS NULL');
+}
+
+sub _add_user_api_keys_hash {
+  my $dbh = Bugzilla->dbh;
+
+  $dbh->bz_add_column('user_api_keys', 'api_key_hash',   {TYPE => 'varchar(64)'});
+  $dbh->bz_add_column('user_api_keys', 'api_key_prefix', {TYPE => 'varchar(8)'});
+  $dbh->bz_add_column('user_api_keys', 'webhook',
+    {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'});
+  $dbh->bz_add_column('user_api_keys', 'last_webhook_used', {TYPE => 'DATETIME'});
+  $dbh->bz_add_index(
+    'user_api_keys',
+    'user_api_keys_api_key_hash_idx',
+    {FIELDS => ['api_key_hash'], TYPE => 'UNIQUE'}
+  );
+
+  # Keys from before these columns, or created by pods on the previous code.
+  # Runs every time, on the index above. Webhook keys have no hash.
+  my $keys
+    = $dbh->selectall_arrayref(
+    'SELECT id, api_key FROM user_api_keys WHERE api_key_hash IS NULL AND webhook = 0'
+    );
+  my $sth = $dbh->prepare(
+    'UPDATE user_api_keys SET api_key_hash = ?, api_key_prefix = ? WHERE id = ?');
+  $sth->execute(sha256_hex($_->[1]), substr($_->[1], 0, 8), $_->[0])
+    foreach @$keys;
+
+  # The audit log named each key by its whole text when it was created.
+  my $audits = $dbh->selectall_arrayref(
+    "SELECT object_id, added FROM audit_log
+      WHERE class = 'Bugzilla::User::APIKey' AND field = '__create__'
+        AND LENGTH(added) > 8"
+  );
+  $sth = $dbh->prepare(
+    "UPDATE audit_log SET added = ?
+      WHERE class = 'Bugzilla::User::APIKey' AND field = '__create__'
+        AND object_id = ?"
+  );
+  $sth->execute(substr($_->[1], 0, 8), $_->[0]) foreach @$audits;
 }
 
 # Every pod writes who since bug 2088705 was deployed.

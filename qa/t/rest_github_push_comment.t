@@ -13,18 +13,18 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 use Bugzilla;
 
 use Mojo::JSON qw(encode_json false);
-use QA::Util qw(get_config generate_payload_signature);
+use QA::Util   qw(get_config generate_payload_signature github_webhook_secret);
 use Test::Mojo;
 use Test::More;
 
 my $config  = get_config();
 my $api_key = $config->{admin_user_api_key};
 my $url     = Bugzilla->localconfig->urlbase;
-my $secret  = $config->{github_automation_user_api_key};
+my $secret  = github_webhook_secret();
 
 # push_comment appends a trailer attributing the comment to the webhook bot
-# account whose API key signed the request. In this test that is the
-# github-automation account itself (it owns the signing key above).
+# account whose API key's webhook secret signed the request. In this test that
+# is the github-automation account itself (it owns the secret above).
 my $comment_trailer
   = "\n\n(via GitHub webhook, authenticated as $config->{github_automation_user_login})";
 

@@ -1930,17 +1930,23 @@ use constant ABSTRACT_SCHEMA => {
         NOTNULL    => 1,
         REFERENCES => {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'CASCADE'}
       },
-      api_key      => {TYPE => 'varchar(40)', NOTNULL => 1},
-      description  => {TYPE => 'varchar(255)'},
-      revoked      => {TYPE => 'BOOLEAN',  NOTNULL => 1, DEFAULT => 'FALSE'},
-      creation_ts  => {TYPE => 'DATETIME', NOTNULL => 1},
-      last_used    => {TYPE => 'DATETIME'},
-      last_used_ip => {TYPE => 'varchar(40)'},
-      app_id       => {TYPE => 'varchar(64)'},
-      sticky       => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'}
+      api_key        => {TYPE => 'varchar(40)', NOTNULL => 1},
+      api_key_hash   => {TYPE => 'varchar(64)'},
+      api_key_prefix => {TYPE => 'varchar(8)'},
+      description    => {TYPE => 'varchar(255)'},
+      revoked        => {TYPE => 'BOOLEAN',  NOTNULL => 1, DEFAULT => 'FALSE'},
+      creation_ts    => {TYPE => 'DATETIME', NOTNULL => 1},
+      last_used      => {TYPE => 'DATETIME'},
+      last_used_ip   => {TYPE => 'varchar(40)'},
+      app_id         => {TYPE => 'varchar(64)'},
+      sticky         => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      webhook        => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      last_webhook_used => {TYPE => 'DATETIME'}
     ],
     INDEXES => [
-      user_api_keys_api_key_idx        => {FIELDS => ['api_key'], TYPE => 'UNIQUE'},
+      user_api_keys_api_key_idx      => {FIELDS => ['api_key'], TYPE => 'UNIQUE'},
+      user_api_keys_api_key_hash_idx =>
+        {FIELDS => ['api_key_hash'], TYPE => 'UNIQUE'},
       user_api_keys_user_id_idx        => ['user_id'],
       user_api_keys_user_id_app_id_idx => ['user_id', 'app_id'],
     ],

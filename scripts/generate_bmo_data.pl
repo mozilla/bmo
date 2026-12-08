@@ -209,7 +209,7 @@ my @users = (
     login    => 'github-automation@bmo.tld',
     realname => 'BMO Github Automation',
     password => '*',
-    api_key  => 'G1tHubAutomationApiKeyForWebhookTesting1',
+    webhook  => 1,
   },
 
   map { {login => $_, realname => (split(/@/, $_, 2))[0], password => '*',} }
@@ -237,6 +237,20 @@ foreach my $user (@users) {
         api_key     => $user->{api_key}
       });
     }
+  }
+
+  # Also for users created before webhook keys existed.
+  if ($user->{webhook} && Bugzilla->localconfig->webhook_key_secret) {
+    my $bot = Bugzilla::User->check({name => $user->{login}});
+    Bugzilla::User::APIKey->create({
+      user_id     => $bot->id,
+      description => 'GitHub webhook key',
+      webhook     => 1,
+    })
+      unless @{Bugzilla::User::APIKey->match(
+        {user_id => $bot->id, webhook => 1, revoked => 0}
+      )
+      };
   }
 }
 

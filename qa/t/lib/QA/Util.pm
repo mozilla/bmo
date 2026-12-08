@@ -39,6 +39,7 @@ use base qw(Exporter);
   url_quote
   random_string
   generate_payload_signature
+  github_webhook_secret
 
   log_in
   logout
@@ -102,6 +103,22 @@ sub url_quote {
 # https://docs.github.com/en/developers/webhooks-and-events/webhooks/securing-your-webhooks
 sub generate_payload_signature {
   return 'sha256=' . hmac_sha256_hex(encode_json($_[1]), $_[0]);
+}
+
+# The webhook secret of the github-automation account's webhook key.
+sub github_webhook_secret {
+  require Bugzilla::User;
+  require Bugzilla::User::APIKey;
+  my $user = Bugzilla::User->check(
+    {name => get_config()->{github_automation_user_login}});
+  my ($key) = @{Bugzilla::User::APIKey->match(
+      {user_id => $user->id, webhook => 1, revoked => 0}
+    )
+  };
+  die
+    "no webhook key for the GitHub automation user: is BMO_webhook_key_secret set?\n"
+    unless $key;
+  return $key->webhook_secret;
 }
 
 ###################

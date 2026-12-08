@@ -15,20 +15,20 @@ use Bugzilla::Logging;
 
 use MIME::Base64 qw(decode_base64);
 use Mojo::JSON 'true';
-use QA::Util qw(get_config generate_payload_signature);
+use QA::Util qw(get_config generate_payload_signature github_webhook_secret);
 use Test::Mojo;
 use Test::More;
 
 my $config  = get_config();
 my $api_key = $config->{admin_user_api_key};
 my $url     = Bugzilla->localconfig->urlbase;
-my $secret  = $config->{github_automation_user_api_key};
+my $secret  = github_webhook_secret();
 
 my $t = Test::Mojo->new();
 
 # pull_request attributes both the attachment-created comment and the
-# moved/obsoleted comment to the webhook bot account whose API key signed the
-# request. In this test that is the github-automation account itself.
+# moved/obsoleted comment to the webhook bot account whose API key's webhook
+# secret signed the request. In this test that is the github-automation account itself.
 my $attribution
   = "(via GitHub webhook, authenticated as $config->{github_automation_user_login})";
 

@@ -17,12 +17,13 @@ use Bugzilla::Group;
 use Bugzilla::Logging;
 use Bugzilla::Milestone;
 use Bugzilla::User;
+use Bugzilla::User::APIKey;
 use Bugzilla::Util qw(clean_text fetch_product_versions remote_ip);
 
 use Bugzilla::Extension::TrackingFlags::Flag;
 use Bugzilla::Extension::TrackingFlags::Flag::Bug;
 
-use Digest::SHA qw(hmac_sha256_hex);
+use Digest::SHA qw(hmac_sha256_hex sha256_hex);
 use JSON::Validator::Joi qw(joi);
 use Mojo::Util  qw(secure_compare);
 
@@ -508,16 +509,18 @@ sub _verify_signature {
   }
 
   # Fetch all non-revoked, non-sticky API keys for enabled users in the
-  # github-webhook-bot group. Each bot account uses its own Bugzilla API key as
-  # the GitHub webhook secret, so individual keys can be revoked without
-  # affecting other integrations. Sticky keys are excluded because they are
-  # IP-bound and not appropriate for webhook use from GitHub's IP ranges.
+  # github-webhook-bot group. Each webhook key has its own webhook secret,
+  # which the bot account uses as the GitHub webhook secret, so individual keys
+  # can be revoked without affecting other integrations. Sticky keys are excluded
+  # because they are IP-bound and not appropriate for webhook use from GitHub's
+  # IP ranges.
   # Disabled accounts are excluded to match Bugzilla::Auth, which rejects a
   # disabled user after credential verification; without this, disabling a
   # compromised bot would leave its webhook keys working.
   my $dbh  = Bugzilla->dbh;
   my $keys = $dbh->selectall_arrayref(
-    "SELECT uak.id, uak.api_key, uak.user_id, p.login_name
+    "SELECT uak.id, uak.webhook, uak.api_key, uak.api_key_hash, uak.user_id,
+            p.login_name
        FROM user_api_keys uak
        INNER JOIN user_group_map ugm ON ugm.user_id = uak.user_id
        INNER JOIN profiles p ON p.userid = uak.user_id
@@ -530,18 +533,41 @@ sub _verify_signature {
         AND ugm.grant_type = " . GRANT_DIRECT, {Slice => {}}
   );
 
+  # A webhook key signs with its webhook secret, never with its api_key column.
+  # ponytail: another key signs with its api_key column, so that webhooks set up
+  # before bug 2092676 keep working until that column is dropped. Operators
+  # find the keys that still sign so by their last_webhook_used.
+  # Without webhook_key_secret, webhook keys cannot sign, but the others still
+  # do.
+  my $webhook_keys = Bugzilla->localconfig->webhook_key_secret;
   foreach my $key_row (@{$keys}) {
-    my $expected = 'sha256=' . hmac_sha256_hex($payload, $key_row->{api_key});
+    my $webhook = $key_row->{webhook};
+    next if $webhook && !$webhook_keys;
+
+    # A key created since bug 2092676 holds a random value in its api_key
+    # column, not its key, which would otherwise sign: only a key whose text is
+    # stored there, from before, signs with it.
+    next
+      if !$webhook
+      && defined $key_row->{api_key_hash}
+      && sha256_hex($key_row->{api_key}) ne $key_row->{api_key_hash};
+    my $secret
+      = $webhook
+      ? Bugzilla::User::APIKey->derive_webhook_secret($key_row->{id})
+      : $key_row->{api_key};
+    my $expected = 'sha256=' . hmac_sha256_hex($payload, $secret);
     if (secure_compare($expected, $received_signature)) {
       # Track key usage so operators can see which key last authenticated a webhook request
       $dbh->do(
-        "UPDATE user_api_keys SET last_used = LOCALTIMESTAMP(0), last_used_ip = ? WHERE id = ?",
-        undef, remote_ip(), $key_row->{id}
+        "UPDATE user_api_keys SET last_used = LOCALTIMESTAMP(0),
+                last_webhook_used = LOCALTIMESTAMP(0), last_used_ip = ?
+          WHERE id = ?", undef, remote_ip(), $key_row->{id}
       );
       return {
         user  => Bugzilla::User->new({id => $key_row->{user_id}, cache => 1}),
         login => $key_row->{login_name},
-        via   => 'api key id ' . $key_row->{id},
+        via   => "api key id $key_row->{id}, "
+          . ($webhook ? 'webhook secret' : 'api_key'),
       };
     }
   }

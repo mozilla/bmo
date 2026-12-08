@@ -603,7 +603,7 @@ sub _api_key_error {
     || $query->param('api_key');
   return undef if !$api_key_text;
 
-  my $api_key = Bugzilla::User::APIKey->new({name => $api_key_text});
+  my $api_key = Bugzilla::User::APIKey->new_from_key($api_key_text);
   return 'api_key_not_valid' if !$api_key;
   return 'api_key_not_valid'
     if $api_key->sticky
