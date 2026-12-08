@@ -594,6 +594,7 @@ sub _get_attach_values {
   }
   my $ispatch    = $for_create ? 'ispatch'    : 'is_patch';
   my $isobsolete = $for_create ? 'isobsolete' : 'is_obsolete';
+  my $ishidden   = $for_create ? 'ishidden'   : 'is_hidden';
   my $isprivate  = $for_create ? 'isprivate'  : 'is_private';
   my $mimetype   = $for_create ? 'mimetype'   : 'content_type';
 
@@ -602,6 +603,7 @@ sub _get_attach_values {
     filename    => "$number-filename-" . random(),
     $ispatch    => $boolean,
     $isobsolete => $boolean,
+    $ishidden   => $boolean,
     $isprivate  => $boolean,
     $mimetype   => "text/x-$number-" . random(),
   );

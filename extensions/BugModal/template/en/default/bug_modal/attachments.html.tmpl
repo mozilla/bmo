@@ -12,6 +12,8 @@
   # obsolete_attachments: count of obsolete attachment objects
   # external_attachments: count of non-obsolete external attachments
   # external_attachments_total: count of all external attachments (incl. obsolete)
+  # hidden_attachments_total: count of all attachments marked hidden by default
+  #   (incl. obsolete and external)
   # downloadable_attachments: count of active, non-external attachments with
   #   data, i.e. the ones the "Download All (ZIP)" link gets
   #%]
@@ -30,8 +32,9 @@
         [%~ " bz_private" IF attachment.isprivate %]
         [%~ " attach-obsolete" IF attachment.isobsolete %]
         [%~ " attach-external" IF is_external %]
+        [%~ " attach-hidden" IF attachment.ishidden %]
         [%~ " attach-patch" IF attachment.can_review %]
-    " [% IF attachment.isobsolete || is_external %]style="display:none"[% END %]>
+    " [% IF attachment.isobsolete || is_external || attachment.ishidden %]style="display:none"[% END %]>
       <td class="attach-desc-td">
         <div class="attach-desc">
           <a href="[% basepath FILTER none %]attachment.cgi?id=[% attachment.id FILTER none %]"
@@ -113,6 +116,9 @@
     [% END %]
     [% IF external_attachments_total %]
       <button type="button" id="attachments-external-btn" class="secondary">Show External</button>
+    [% END %]
+    [% IF hidden_attachments_total %]
+      <button type="button" id="attachments-hidden-btn" class="secondary">Show Hidden</button>
     [% END %]
     [% IF obsolete_attachments %]
       <button type="button" id="attachments-obsolete-btn" class="secondary">Show Obsolete</button>

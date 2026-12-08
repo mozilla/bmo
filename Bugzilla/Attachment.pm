@@ -69,6 +69,7 @@ use constant DB_COLUMNS => qw(
   creation_ts
   description
   filename
+  ishidden
   isobsolete
   ispatch
   isprivate
@@ -84,6 +85,7 @@ use constant EXTRA_REQUIRED_FIELDS => qw(data);
 use constant UPDATE_COLUMNS => qw(
   description
   filename
+  ishidden
   isobsolete
   ispatch
   isprivate
@@ -94,6 +96,7 @@ use constant VALIDATORS => {
   bug         => \&_check_bug,
   description => \&_check_description,
   filename    => \&_check_filename,
+  ishidden    => \&Bugzilla::Object::check_boolean,
   ispatch     => \&Bugzilla::Object::check_boolean,
   isprivate   => \&_check_is_private,
   mimetype    => \&_check_content_type,
@@ -102,8 +105,10 @@ use constant VALIDATORS => {
 use constant VALIDATOR_DEPENDENCIES =>
   {content_type => ['ispatch'], mimetype => ['ispatch'],};
 
-use constant UPDATE_VALIDATORS =>
-  {isobsolete => \&Bugzilla::Object::check_boolean,};
+use constant UPDATE_VALIDATORS => {
+  ishidden   => \&Bugzilla::Object::check_boolean,
+  isobsolete => \&Bugzilla::Object::check_boolean,
+};
 
 # Types proven inert enough to hand a browser inline. Everything else is
 # treated as executable by is_executable_content_type below, including the
@@ -284,6 +289,23 @@ sub isobsolete {
 
 =over
 
+=item C<ishidden>
+
+whether or not the attachment is hidden by default in the bug's attachment
+list. Hidden attachments are still fully visible and accessible; they are
+metadata about the bug (such as a bot's logs) rather than about its core
+concern, so the list collapses them until the user asks to see them.
+
+=back
+
+=cut
+
+sub ishidden {
+  return $_[0]->{ishidden};
+}
+
+=over
+
 =item C<is_external>
 
 Returns 1 if the attachment's content type is listed in the
@@ -443,6 +465,7 @@ sub flag_types {
 sub set_content_type { $_[0]->set('mimetype',    $_[1]); }
 sub set_description  { $_[0]->set('description', $_[1]); }
 sub set_filename     { $_[0]->set('filename',    $_[1]); }
+sub set_is_hidden    { $_[0]->set('ishidden',    $_[1]); }
 sub set_is_patch     { $_[0]->set('ispatch',     $_[1]); }
 sub set_is_private   { $_[0]->set('isprivate',   $_[1]); }
 
@@ -797,6 +820,8 @@ Params:     takes a hashref with the following keys:
             attachment is a patch.
             C<isprivate> - boolean (optional, default false) - true if
             the attachment is private.
+            C<ishidden> - boolean (optional, default false) - true if
+            the attachment is hidden by default in the attachment list.
 
 Returns:    The new attachment object.
 

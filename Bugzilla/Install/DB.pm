@@ -871,6 +871,10 @@ sub update_table_definitions {
   # Bug 2060356 - dkl@mozilla.com
   _remove_duo_recovery_codes();
 
+  # Bug 2100813 - dkl@mozilla.com
+  $dbh->bz_add_column('attachments', 'ishidden',
+    {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'});
+
   ################################################################
   # New --TABLE-- changes should go *** A B O V E *** this point #
   ################################################################

@@ -383,11 +383,12 @@ window.addEventListener('DOMContentLoaded', () => {
    * Update the title and action buttons on the header/footer.
    */
   const updateActions = () => {
-    const { summary, deleted, is_patch, is_obsolete, is_private } = currentAttachment;
+    const { summary, deleted, is_patch, is_obsolete, is_hidden, is_private } = currentAttachment;
 
     const title = [
       is_private ? '[private]' : '',
       is_obsolete ? '[obsolete]' : '',
+      is_hidden ? '[hidden]' : '',
       deleted ? '[deleted]' : '',
       is_patch ? '[patch]' : '',
       summary,
@@ -423,6 +424,7 @@ window.addEventListener('DOMContentLoaded', () => {
       file_name,
       content_type,
       is_obsolete,
+      is_hidden,
       is_private,
       is_patch,
       is_binary,
@@ -481,6 +483,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if ($form.isobsolete) {
       $form.isobsolete.checked = is_obsolete;
+    }
+
+    if ($form.ishidden) {
+      $form.ishidden.checked = is_hidden;
     }
 
     // Insider only

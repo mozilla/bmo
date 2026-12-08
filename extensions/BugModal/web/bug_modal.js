@@ -314,41 +314,51 @@ $(function() {
             }
         });
 
-    // toggle obsolete/external attachments
-    let attachObsoleteShowing = false;
-    // The external choice persists across bug pages via Bugzilla.Storage
+    // toggle obsolete/external/hidden attachments
+    // Each category has a row class, a toggle button and a label. A category
+    // with a storageKey keeps its choice across bug pages via Bugzilla.Storage
     // (localStorage), regardless of the remember_collapsed setting.
-    let attachExternalShowing = Bugzilla.Storage.get('attachments-external.visibility') === 'show';
+    const attachCategories = [
+        { name: 'obsolete', label: 'Obsolete' },
+        { name: 'external', label: 'External', storageKey: 'attachments-external.visibility' },
+        { name: 'hidden', label: 'Hidden' },
+    ];
+    attachCategories.forEach(function(category) {
+        category.showing =
+            !!category.storageKey && Bugzilla.Storage.get(category.storageKey) === 'show';
+    });
 
     function updateAttachmentRows() {
-        // A row may be obsolete, external, or both. It is only visible when
+        // A row may belong to several categories. It is only visible when
         // every category it belongs to has been toggled on, so external rows
         // stay hidden while "Show External" is off even if they are obsolete.
-        $('#attachments tr.attach-obsolete, #attachments tr.attach-external').each(function() {
+        const selector = attachCategories
+            .map(function(category) { return '#attachments tr.attach-' + category.name; })
+            .join(', ');
+        $(selector).each(function() {
             const $row = $(this);
-            const visible =
-                (!$row.hasClass('attach-obsolete') || attachObsoleteShowing) &&
-                (!$row.hasClass('attach-external') || attachExternalShowing);
-            $row.toggle(visible);
+            $row.toggle(attachCategories.every(function(category) {
+                return category.showing || !$row.hasClass('attach-' + category.name);
+            }));
         });
-        $('#attachments-obsolete-btn').text(attachObsoleteShowing ? 'Hide Obsolete' : 'Show Obsolete');
-        $('#attachments-external-btn').text(attachExternalShowing ? 'Hide External' : 'Show External');
+        attachCategories.forEach(function(category) {
+            $('#attachments-' + category.name + '-btn')
+                .text((category.showing ? 'Hide ' : 'Show ') + category.label);
+        });
     }
 
-    $('#attachments-obsolete-btn').click(function(event) {
-        event.preventDefault();
-        attachObsoleteShowing = !attachObsoleteShowing;
-        updateAttachmentRows();
+    attachCategories.forEach(function(category) {
+        $('#attachments-' + category.name + '-btn').click(function(event) {
+            event.preventDefault();
+            category.showing = !category.showing;
+            if (category.storageKey) {
+                Bugzilla.Storage.set(category.storageKey, category.showing ? 'show' : 'hide');
+            }
+            updateAttachmentRows();
+        });
     });
 
-    $('#attachments-external-btn').click(function(event) {
-        event.preventDefault();
-        attachExternalShowing = !attachExternalShowing;
-        Bugzilla.Storage.set('attachments-external.visibility', attachExternalShowing ? 'show' : 'hide');
-        updateAttachmentRows();
-    });
-
-    if (attachExternalShowing) {
+    if (attachCategories.some(function(category) { return category.showing; })) {
         updateAttachmentRows();
     }
 
