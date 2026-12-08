@@ -780,6 +780,7 @@ sub update {
     $attachment->set_is_patch(scalar $cgi->param('ispatch'));
     $attachment->set_content_type(scalar $cgi->param('contenttypeentry'));
     $attachment->set_is_obsolete(scalar $cgi->param('isobsolete'));
+    $attachment->set_is_hidden(scalar $cgi->param('ishidden'));
     $attachment->set_is_private(scalar $cgi->param('isprivate'));
     $attachment->set_filename(scalar $cgi->param('filename'));
 

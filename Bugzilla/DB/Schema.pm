@@ -566,6 +566,7 @@ use constant ABSTRACT_SCHEMA => {
       },
       isobsolete  => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
       isprivate   => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      ishidden    => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
       attach_size => {TYPE => 'INT4',    NOTNULL => 1, DEFAULT => 0},
     ],
     INDEXES => [

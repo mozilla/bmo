@@ -56,6 +56,12 @@
   # External" button is still rendered (and the rows remain reachable) when
   # every external attachment happens to be obsolete.
   external_attachments_total = 0;
+  # hidden_attachments counts non-obsolete, non-external attachments marked
+  # hidden by default, so each file is in exactly one subtitle count.
+  # hidden_attachments_total counts every hidden one, obsolete and external
+  # included, so the "Show Hidden" button is rendered whenever any exist.
+  hidden_attachments = 0;
+  hidden_attachments_total = 0;
   # downloadable_attachments matches what attachment.cgi?action=zip serves:
   # active, non-external attachments whose data has not been deleted.
   downloadable_attachments = 0;
@@ -66,6 +72,9 @@
     IF is_external;
       external_attachments_total = external_attachments_total + 1;
     END;
+    IF attachment.ishidden;
+      hidden_attachments_total = hidden_attachments_total + 1;
+    END;
     IF attachment.isobsolete;
       obsolete_attachments = obsolete_attachments + 1;
     ELSE;
@@ -75,6 +84,8 @@
       END;
       IF is_external;
         external_attachments = external_attachments + 1;
+      ELSIF attachment.ishidden;
+        hidden_attachments = hidden_attachments + 1;
       END;
     END;
   END;
@@ -1421,7 +1432,7 @@
 [% IF active_attachments || obsolete_attachments || user.id %]
   [%
     sub = [];
-    visible_attachments = active_attachments - external_attachments;
+    visible_attachments = active_attachments - external_attachments - hidden_attachments;
     IF active_attachments + obsolete_attachments == 0;
       sub.push("No files");
     END;
@@ -1430,6 +1441,9 @@
     END;
     IF external_attachments;
       sub.push(external_attachments _ " external file" _ (external_attachments == 1 ? "" : "s"));
+    END;
+    IF hidden_attachments;
+      sub.push(hidden_attachments _ " hidden file" _ (hidden_attachments == 1 ? "" : "s"));
     END;
     IF obsolete_attachments;
       sub.push(obsolete_attachments _ " obsolete file" _ (obsolete_attachments == 1 ? "" : "s"));
@@ -1444,6 +1458,7 @@
         obsolete_attachments = obsolete_attachments
         external_attachments = external_attachments
         external_attachments_total = external_attachments_total
+        hidden_attachments_total = hidden_attachments_total
         downloadable_attachments = downloadable_attachments
     %]
   [% END %]

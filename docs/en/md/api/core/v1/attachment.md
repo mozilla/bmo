@@ -78,6 +78,7 @@ response above) are:
 | content_type | string | The MIME type of the attachment. |
 | is_private | boolean | `true` if the attachment is private (only visible to a certain group called the "insidergroup", `false` otherwise. |
 | is_obsolete | boolean | `true` if the attachment is obsolete, `false` otherwise. |
+| is_hidden | boolean | `true` if the attachment is hidden by default in the bug's attachment list (for example, a bot's logs), `false` otherwise. |
 | is_patch | boolean | `true` if the attachment is a patch, `false` otherwise. |
 | creator | string | The login name of the user that created the attachment. |
 | creator_detail | object | An object containing detailed user information for the creator. To see the keys included in the user detail object, see [Get Bug](bug.md#get-bug). |
@@ -155,6 +156,7 @@ from the URL path.
 | is_markdown | boolean | If `true`, the `comment` will be rendered as Markdown. Defaults to the system `use_markdown` setting. |
 | is_patch | boolean | `true` if Bugzilla should treat this attachment as a patch. If you specify this, you do not need to specify a `content_type`. The `content_type` of the attachment will be forced to `text/plain`. Defaults to `false` if not specified. |
 | is_private | boolean | `true` if the attachment should be private (restricted to the "insidergroup"), `false` if the attachment should be public. Defaults to `false` if not specified. |
+| is_hidden | boolean | `true` if the attachment should be hidden by default in the bug's attachment list, for attachments that are metadata about the bug rather than about its core concern (such as a bot's logs). Defaults to `false` if not specified. |
 | flags | array | Flags objects to add to the attachment. The object format is described in the Flag object below. |
 | bug_flags | array | Flag objects to add to the attachment's bug. See the `flags` param for [Create Bug](bug.md#create-bug) for the object format. |
 
@@ -249,6 +251,7 @@ PUT /rest/bug/attachment/(attachment_id)
 | is_patch | boolean | `true` if Bugzilla should treat this attachment as a patch. If you specify this, you do not need to specify a `content_type`. The `content_type` of the attachment will be forced to `text/plain`. |
 | is_private | boolean | `true` if the attachment should be private (restricted to the "insidergroup"), `false` if the attachment should be public. |
 | is_obsolete | boolean | `true` if the attachment is obsolete, `false` otherwise. |
+| is_hidden | boolean | `true` if the attachment should be hidden by default in the bug's attachment list, `false` otherwise. |
 | flags | array | An array of Flag objects with changes to the flags. The object format is described in the Flag object below. |
 | bug_flags | array | An optional array of Flag objects with changes to the flags of the attachment's bug. See the `flags` param for [Update Bug](bug.md#update-bug) for the object format. |
 
