@@ -432,20 +432,36 @@ sub get_attachment_revisions {
 
   return unless @attachments;
 
-  my @revision_ids;
+  # The attachment filename only names a revision and can be edited by the
+  # attacher or editbugs users. Phabricator's bugzilla.bug-id is the real
+  # binding, so only return revisions that belong to this bug.
+  my @revisions;
   foreach my $attachment (@attachments) {
     my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-    next if !$revision_id;
-    push(@revision_ids, int($revision_id));
-  }
+    if (!$revision_id) {
+      WARN('Skipping '
+          . $attachment->filename
+          . ' on bug '
+          . $bug->id
+          . '. Filename should be fixed.');
+      next;
+    }
 
-  return unless @revision_ids;
-
-  my @revisions;
-  foreach my $revision_id (@revision_ids) {
     my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-      {ids => [$revision_id]});
-    push @revisions, $revision if $revision;
+      {ids => [int($revision_id)]});
+    next if !$revision;
+
+    if (($revision->bug_id // '') ne $bug->id) {
+      WARN('Skipping attachment '
+          . $attachment->id
+          . ' on bug '
+          . $bug->id
+          . ": revision D$revision_id belongs to bug "
+          . ($revision->bug_id // 'none'));
+      next;
+    }
+
+    push @revisions, $revision;
   }
 
   return \@revisions;

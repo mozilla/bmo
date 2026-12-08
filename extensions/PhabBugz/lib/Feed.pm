@@ -37,9 +37,9 @@ use Bugzilla::Extension::PhabBugz::User;
 use Bugzilla::Extension::PhabBugz::Util qw(
   cc_triage_owner
   create_revision_attachment
+  get_attachment_revisions
   get_bug_role_phids
   get_revision_attachment
-  is_attachment_phab_revision
   request
   set_attachment_approval_flags
   set_bug_assignee
@@ -969,28 +969,15 @@ sub process_new_user {
 
     my $bug = Bugzilla::Bug->new({id => $bug_id, cache => 1});
 
-    my @attachments
-      = grep { is_attachment_phab_revision($_) } @{$bug->attachments()};
+    my $revisions = get_attachment_revisions($bug) || [];
 
-    foreach my $attachment (@attachments) {
-      my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-
-      if (!$revision_id) {
-        WARN( "Skipping "
-            . $attachment->filename
-            . " on bug $bug_id. Filename should be fixed.");
-        next;
-      }
-
-      INFO("Processing revision D$revision_id");
-
-      my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-        {ids => [int($revision_id)]});
+    foreach my $revision (@$revisions) {
+      INFO('Processing revision D' . $revision->id);
 
       $revision->add_subscriber($phab_user->phid);
       $revision->update();
 
-      INFO("Revision $revision_id updated");
+      INFO('Revision ' . $revision->id . ' updated');
     }
   }
 

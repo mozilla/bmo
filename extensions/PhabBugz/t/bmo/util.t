@@ -136,6 +136,14 @@ sub revision_for {
 
   ok(!get_attachment_revisions($env->bug), 'bug without revision attachments');
 
+  # An attachment whose filename names a revision bound to another bug (for
+  # example after a rename) must not return that revision.
+  my $other = $env->bug;
+  create_revision_attachment($other, $revision, $timestamp, $author);
+  $other->update($timestamp);
+  is_deeply(get_attachment_revisions(Bugzilla::Bug->new($other->id)),
+    [], 'revision bound to a different bug is skipped');
+
   my $private = revision_for($bug, view_policy => 'PHID-PLCY-private');
   is(
     create_revision_attachment(Bugzilla::Bug->new($bug->id),
