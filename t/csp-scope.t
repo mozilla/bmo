@@ -130,15 +130,18 @@ has_no_csp(
   'csp report collector'
 );
 
-# The gate must not have cost the HTML surface its policy -- that is the whole
-# point of the report-only soak. index.cgi is the legacy CGI stack, whose
-# headers reach the Mojo response by a different path (Bugzilla::CGI::header
-# parses them in) than a rendered response.
-$t->get_ok('/home')->status_is(200)->header_exists(REPORT_ONLY)
-  ->header_exists_not(ENFORCE);
+# The gate must not have cost the HTML surface its policy. index.cgi is the
+# legacy CGI stack, whose headers reach the Mojo response by a different path
+# (Bugzilla::CGI::header parses them in) than a rendered response. It is in
+# CSP_ENFORCE_CGI, so its policy arrives under the enforcing header name, and
+# violations must still reach the collector.
+$t->get_ok('/home')
+  ->status_is(200)
+  ->header_exists(ENFORCE)
+  ->header_exists_not(REPORT_ONLY);
 my $headers = $t->tx->res->headers;
 like(
-  $headers->header(REPORT_ONLY),
+  $headers->header(ENFORCE),
   qr{report-uri /csp_report},
   'the document policy still points at the collector'
 );

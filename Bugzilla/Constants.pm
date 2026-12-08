@@ -828,6 +828,13 @@ sub DEFAULT_CSP {
     push @{$policy{form_action}}, Bugzilla->params->{phabricator_base_uri};
   }
 
+  # Duo MFA answers the login form's POST with a redirect to Duo
+  # (Bugzilla::MFA::Duo), and browsers such as Chromium check form-action
+  # against redirects too.
+  if (Bugzilla->params->{duo_uri}) {
+    push @{$policy{form_action}}, Bugzilla->params->{duo_uri};
+  }
+
   # This is for people.mozilla.org authentication (bug 1783044)
   push @{$policy{form_action}}, 'https://people.mozilla.org';
 
@@ -901,6 +908,14 @@ sub SHOW_BUG_MODAL_CSP {
 sub CSP_ENFORCE_CGI {
   return {
     # e.g. enter_bug_cgi => 1,  (only once verified clean)
+
+    # Bug 2097381: account and login pages
+    index_cgi          => 1,
+    oauth2_cgi         => 1,
+    relogin_cgi        => 1,
+    reset_password_cgi => 1,
+    token_cgi          => 1,
+    editwhines_cgi     => 1,
   };
 }
 
