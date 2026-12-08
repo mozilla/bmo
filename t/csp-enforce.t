@@ -98,6 +98,25 @@ foreach my $action (qw(
 is(header_name_for(cgi => 1, action => 'userprefs_cgi'),
   REPORT_ONLY, 'userprefs.cgi is report-only');
 
+# Bug 2097380: admin pages, verified clean and allowlisted.
+foreach my $action (qw(
+  admin_cgi
+  editclassifications_cgi
+  editcomponents_cgi
+  editgroups_cgi
+  editkeywords_cgi
+  editmilestones_cgi
+  editproducts_cgi
+  editsettings_cgi
+  editvalues_cgi
+  editversions_cgi
+  sanitycheck_cgi
+  view_job_queue_cgi
+))
+{
+  is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
+}
+
 # show_bug.cgi is not in the allowlist, so every format except modal (which
 # passes report_only => 0 explicitly) must stay report-only. format=multiple
 # renders bug/show-multiple.html.tmpl, which still carries inline event
