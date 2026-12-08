@@ -450,6 +450,7 @@ use constant REGEX_OVERRIDE => {
   dependson                => {value => '^<1>$'},
   bug_id                   => {value => '^<1>$'},
   'attachments.isobsolete' => {value => '^1'},
+  'attachments.ishidden'   => {value => '^1'},
   'attachments.ispatch'    => {value => '^1'},
   'attachments.isprivate'  => {value => '^1'},
   cclist_accessible        => {value => '^1'},
@@ -521,6 +522,7 @@ use constant GREATERTHAN_OVERRIDE => (
 use constant MULTI_BOOLEAN_OVERRIDE => (
   'attachments.ispatch'    => {value => '1,1', contains => [1]},
   'attachments.isobsolete' => {value => '1,1', contains => [1]},
+  'attachments.ishidden'   => {value => '1,1', contains => [1]},
   'attachments.isprivate'  => {value => '1,1', contains => [1]},
   cclist_accessible        => {value => '1,1', contains => [1]},
   reporter_accessible      => {value => '1,1', contains => [1]},

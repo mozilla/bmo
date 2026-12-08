@@ -501,6 +501,7 @@ sub attachment_to_hash {
     content_type     => $class->type('string',   $attach->contenttype),
     is_private       => $class->type('int',      $attach->isprivate),
     is_obsolete      => $class->type('int',      $attach->isobsolete),
+    is_hidden        => $class->type('int',      $attach->ishidden),
     is_patch         => $class->type('int',      $attach->ispatch),
     },
     $types, $prefix;

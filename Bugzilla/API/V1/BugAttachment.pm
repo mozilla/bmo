@@ -30,6 +30,7 @@ use constant ATTACHMENT_MAPPED_RETURNS => {
   ispatch     => 'is_patch',
   isprivate   => 'is_private',
   isobsolete  => 'is_obsolete',
+  ishidden    => 'is_hidden',
   filename    => 'file_name',
   mimetype    => 'content_type',
 };
@@ -185,6 +186,7 @@ sub add_attachment {
       mimetype    => $params->{content_type},
       ispatch     => $params->{is_patch},
       isprivate   => $params->{is_private},
+      ishidden    => $params->{is_hidden},
     });
 
     if ($flags) {
