@@ -32,7 +32,7 @@ my $t = Test::Mojo->new();
 sub seed_runs {
   my ($bug_id) = @_;
   Bugzilla->memcached->set_data({
-    key   => "hackbot_runs.v2.$bug_id",
+    key   => "hackbot_runs.v3.$bug_id",
     value => {
       etag        => '"seeded"',
       fresh_until => time() + 300,
@@ -40,10 +40,8 @@ sub seed_runs {
         run_id      => '53bbcc6e-014c-487b-b0e8-8a6b7b0ec273',
         agent       => 'bug-fix',
         status      => 'running',
-        source      => 'bugzilla',
+        origin_note => 'Bugzilla by someone',
         created_at  => '2026-11-12T16:24:39Z',
-        requester   => 'someone@example.test',
-        revision_id => undef,
       }],
     },
     expires_in => 300,
@@ -77,16 +75,16 @@ $t->get_ok($url
   ->json_is('/code',  304)    # auth_failure
   ->json_hasnt('/runs');
 
-# An editbugs member gets the runs, with the requester's email domain removed.
+# An editbugs member gets the runs, with Hackbot's origin note as the origin.
 $t->get_ok($url
     . "rest/hackbot/bug_runs/$bug_id" => {'X-Bugzilla-API-Key' => $editbugs_key})
   ->status_is(200)
   ->json_is('/runs/0/run_id', '53bbcc6e-014c-487b-b0e8-8a6b7b0ec273')
   ->json_like('/runs/0/url', qr{/runs/53bbcc6e-014c-487b-b0e8-8a6b7b0ec273$})
-  ->json_is('/runs/0/agent',     'bug-fix')
-  ->json_is('/runs/0/status',    'running')
-  ->json_is('/runs/0/origin',    'bugzilla')
-  ->json_is('/runs/0/requester', 'someone')
+  ->json_is('/runs/0/agent',  'bug-fix')
+  ->json_is('/runs/0/status', 'running')
+  ->json_is('/runs/0/origin', 'Bugzilla by someone')
+  ->json_hasnt('/runs/0/requester')
   ->json_hasnt('/runs/1');
 
 # A non-numeric bug id is rejected.
@@ -118,6 +116,6 @@ $t->get_ok($url
     . "rest/hackbot/bug_runs/$private_bug_id" =>
     {'X-Bugzilla-API-Key' => $editbugs_key})
   ->status_is(200)
-  ->json_is('/runs/0/origin', 'bugzilla');
+  ->json_is('/runs/0/origin', 'Bugzilla by someone');
 
 done_testing();
