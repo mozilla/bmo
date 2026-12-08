@@ -22,7 +22,6 @@ our @EXPORT = qw(
   HACKBOT_ERROR_CACHE_SECONDS
   HACKBOT_RUN_STATUSES
   HACKBOT_RUN_ID_REGEX
-  HACKBOT_RUN_SOURCES
 );
 
 # Only members of this group see Hackbot runs, on the bug page or via the API.
@@ -61,10 +60,5 @@ use constant HACKBOT_RUN_ID_REGEX => qr{
   ^ [[:xdigit:]]{8} - [[:xdigit:]]{4} - [[:xdigit:]]{4}
     - [[:xdigit:]]{4} - [[:xdigit:]]{12} $
 }x;
-
-# Where a run was triggered from (Source in hackbot-api). The run's `source`
-# is shown as its origin; a missing or unrecognised value shows as "other".
-use constant HACKBOT_RUN_SOURCES =>
-  {map { $_ => 1 } qw(ui bugzilla phabricator github slack)};
 
 1;

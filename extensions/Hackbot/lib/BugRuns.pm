@@ -13,8 +13,8 @@ package Bugzilla::Extension::Hackbot::BugRuns;
 #   - for_bug() keeps a per-bug memcached copy of the run list, revalidated
 #     with the API's ETag once the short freshness window has passed.
 #   - The cached copy holds only the trimmed upstream fields (_trim). Display
-#     rows are built on every request (_summarize), so changing the origin or
-#     requester rules needs no cache-key bump.
+#     rows are built on every request (_summarize), so changing how a row is
+#     shown needs no cache-key bump.
 #
 # The cache is shared by every user who can see the bug. That is safe because
 # the caller checks bug visibility first and the cached data holds nothing
@@ -32,7 +32,7 @@ use Bugzilla::Extension::Hackbot::Constants;
 # Bump the version when _trim's output gains or loses fields: a 304 reuses
 # the cached runs as they are, so old entries would otherwise lack the new
 # fields until they expire.
-use constant CACHE_KEY_PREFIX => 'hackbot_runs.v2.';
+use constant CACHE_KEY_PREFIX => 'hackbot_runs.v3.';
 
 # Whether the runs table is switched on. Checked by the bug page hook and the
 # API alike, so both honour the same kill switch.
@@ -139,23 +139,14 @@ sub _trim {
     run_id      => lc $run->{run_id},
     agent       => _string($run->{agent}),
     status      => _string($run->{status}),
-    source      => _string($run->{source}),
+    origin_note => _string($run->{origin_note}),
     created_at  => $created_at,
-    requester   => _string($run->{requester}),
-    revision_id => ($run->{revision_id} // '') =~ /^\d+$/
-    ? int($run->{revision_id})
-    : undef,
   };
 }
 
 # Build the display row for one trimmed run.
 sub _summarize {
   my ($run) = @_;
-
-  # The origin is the run's source as Hackbot records it, as a code the JS
-  # turns into a label.
-  my $origin
-    = HACKBOT_RUN_SOURCES->{$run->{source} // ''} ? $run->{source} : 'other';
 
   return {
     run_id => $run->{run_id},
@@ -165,21 +156,9 @@ sub _summarize {
     ? $run->{status}
     : 'unknown',
     created_at => $run->{created_at},
-    origin     => $origin,
-    revision   => $origin eq 'phabricator' ? $run->{revision_id} : undef,
-    requester  => _requester_display($run->{requester}),
+    # Hackbot writes the whole label ("Bugzilla by jdoe"), shown as text.
+    origin => $run->{origin_note},
   };
-}
-
-# The requester as shown in the table. Hackbot sends the Google account email
-# for runs started through Google login, or the Bugzilla nickname for runs
-# started from Bugzilla. An email loses its domain so the page can't be
-# harvested for addresses.
-sub _requester_display {
-  my ($requester) = @_;
-  return undef unless defined $requester;
-  $requester =~ s/\@.*\z//s;
-  return length $requester ? $requester : undef;
 }
 
 sub _string {
