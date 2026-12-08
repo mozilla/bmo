@@ -521,6 +521,7 @@ use constant contenttypes => {
   "png"  => "image/png",
   "ics"  => "text/calendar",
   "txt"  => "text/plain",
+  "md"   => "text/markdown",
 };
 
 # Usage modes. Default USAGE_MODE_BROWSER. Use with Bugzilla->usage_mode.
