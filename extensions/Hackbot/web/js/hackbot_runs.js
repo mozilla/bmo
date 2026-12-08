@@ -14,16 +14,6 @@ const HackbotRuns = {
     unknown:   { label: "unknown",   cls: "hb-status-pending"   },
   },
 
-  // Labels for the origin codes set by BugRuns::_summarize on the server.
-  ORIGIN_LABELS: {
-    ui:          () => "Hackbot UI",
-    bugzilla:    () => "Bugzilla",
-    phabricator: (run) => run.revision ? `@hackbot on D${run.revision}` : "Phabricator",
-    github:      () => "GitHub",
-    slack:       () => "Slack",
-    other:       () => "Hackbot",
-  },
-
   cell(className, content) {
     const td = document.createElement("td");
     td.className = className;
@@ -41,11 +31,6 @@ const HackbotRuns = {
     badge.className = `hb-status-badge ${info.cls}`;
     badge.textContent = info.label;
     return badge;
-  },
-
-  originText(run) {
-    const label = (this.ORIGIN_LABELS[run.origin] || this.ORIGIN_LABELS.other)(run);
-    return run.requester ? `${label} by ${run.requester}` : label;
   },
 
   // A relative time ("4 minutes ago") that bug_modal.js keeps up to date via
@@ -74,7 +59,7 @@ const HackbotRuns = {
     const tr = document.createElement("tr");
     tr.appendChild(this.cell("hb-col-agent", run.agent));
     tr.appendChild(this.cell("hb-col-status", this.statusBadge(run.status)));
-    tr.appendChild(this.cell("hb-col-origin", this.originText(run)));
+    tr.appendChild(this.cell("hb-col-origin", run.origin));
     tr.appendChild(this.cell("hb-col-started", this.startedAt(run.created_at)));
     tr.appendChild(this.cell("hb-col-link", this.viewLink(run.url)));
     return tr;

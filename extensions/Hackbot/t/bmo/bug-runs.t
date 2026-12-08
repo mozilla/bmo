@@ -41,9 +41,8 @@ sub run_doc {
     agent       => 'bug-fix',
     status      => 'running',
     source      => undef,
+    origin_note => 'Hackbot',
     bug_id      => $BUG_ID,
-    revision_id => undef,
-    requester   => undef,
     created_at  => '2026-11-12T16:24:39.123456Z',
     updated_at  => '2026-11-12T16:25:02.654321Z',
     %over,
@@ -143,15 +142,15 @@ subtest 'client: response without an ETag' => sub {
 };
 
 subtest 'client: UTF-8 response with a charset' => sub {
-  my $requester = "Caf\x{e9} \x{2014} \x{2713}";
-  my $body      = encode_json({runs => [run_doc(requester => $requester)]});
-  my ($client)  = client_with(HTTP::Response->new(
+  my $note     = "Bugzilla by Caf\x{e9} \x{2014} \x{2713}";
+  my $body     = encode_json({runs => [run_doc(origin_note => $note)]});
+  my ($client) = client_with(HTTP::Response->new(
     200, undef, ['Content-Type' => 'application/json; charset=utf-8'], $body
   ));
 
   my $result = $client->bug_runs($BUG_ID);
   ok($result->{ok}, 'non-ASCII JSON is parsed');
-  is($result->{runs}[0]{requester}, $requester, 'text is decoded once');
+  is($result->{runs}[0]{origin_note}, $note, 'text is decoded once');
 };
 
 subtest 'client: failures' => sub {
@@ -220,59 +219,37 @@ subtest 'runs are capped at the newest HACKBOT_MAX_RUNS' => sub {
   like($runs->[-1]{url}, qr/-0*\Q$max\E$/, 'cut after the cap');
 };
 
-subtest 'origin and requester' => sub {
+subtest 'origin' => sub {
   reset_cache();
   my $client = FakeClient->new({
     ok   => 1,
     runs => [
       run_doc(
-        run_id    => '00000000-0000-0000-0000-000000000001',
-        source    => 'bugzilla',
-        requester => 'some-nick',
+        run_id      => '00000000-0000-0000-0000-000000000001',
+        origin_note => 'Bugzilla by jdoe',
       ),
       run_doc(
-        run_id    => '00000000-0000-0000-0000-000000000002',
-        source    => 'ui',
-        requester => 'someone@example.test',
-        status    => 'something-new',
+        run_id      => '00000000-0000-0000-0000-000000000002',
+        origin_note => '<b>Slack</b>',
+        status      => 'something-new',
       ),
       run_doc(
         run_id      => '00000000-0000-0000-0000-000000000003',
-        source      => 'phabricator',
-        revision_id => 218404,
-      ),
-      run_doc(run_id => '00000000-0000-0000-0000-000000000004', source => 'github'),
-      run_doc(run_id => '00000000-0000-0000-0000-000000000005', source => 'slack'),
-      run_doc(
-        run_id => '00000000-0000-0000-0000-000000000006',
-        source => 'phabricator',                            # no revision_id
+        origin_note => undef,
       ),
       run_doc(
-        run_id      => '00000000-0000-0000-0000-000000000007',
-        source      => 'something-new',
-        revision_id => 218404,
+        run_id      => '00000000-0000-0000-0000-000000000004',
+        origin_note => {not => 'text'},
       ),
-      run_doc(run_id => '00000000-0000-0000-0000-000000000008'),    # no source
     ],
   });
 
-  my ($bugzilla, $ui, $phab, $github, $slack, $phab_no_rev, $unknown, $none)
-    = @{fetch($client)->{runs}};
-  is($bugzilla->{origin},    'bugzilla',    'Bugzilla run');
-  is($bugzilla->{requester}, 'some-nick',   'nickname shown as is');
-  is($ui->{origin},          'ui',          'Hackbot UI run');
-  is($ui->{requester},       'someone',     'email shown without its domain');
-  is($ui->{status},          'unknown',     'unrecognized status');
-  is($phab->{origin},        'phabricator', 'Phabricator run');
-  is($phab->{revision},      218404,        'with its revision');
-  is($github->{origin},      'github',      'GitHub run');
-  is($slack->{origin},       'slack',       'Slack run');
-  is($phab_no_rev->{origin}, 'phabricator', 'Phabricator run without a revision');
-  is($phab_no_rev->{revision}, undef,       'has no revision');
-  is($unknown->{origin},       'other',     'unrecognized source');
-  is($unknown->{revision},     undef,       'revision only for Phabricator');
-  is($none->{origin},          'other',     'run with no source');
-  is($none->{requester},       undef,       'run with no requester');
+  my ($bugzilla, $markup, $none, $bad) = @{fetch($client)->{runs}};
+  is($bugzilla->{origin}, 'Bugzilla by jdoe', 'origin note shown as sent');
+  is($markup->{origin},   '<b>Slack</b>',     'markup passed as text for the JS');
+  is($markup->{status},   'unknown',          'unrecognized status');
+  is($none->{origin},     undef,              'run with no origin note');
+  is($bad->{origin},      undef,              'non-string origin note dropped');
 };
 
 SKIP: {
