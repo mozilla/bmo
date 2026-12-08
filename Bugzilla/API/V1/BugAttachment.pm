@@ -20,7 +20,8 @@ use Bugzilla::Error;
 use Bugzilla::Flag;
 use Bugzilla::Util qw(detaint_natural remote_ip trim);
 use Bugzilla::API::V1::Util
-  qw(extract_flags merge_request_params strip_request_params translate validate);
+  qw(coerce_booleans extract_flags merge_request_params
+  strip_request_params translate validate);
 
 use constant ATTACHMENT_MAPPED_SETTERS =>
   {file_name => 'filename', summary => 'description',};
@@ -380,6 +381,10 @@ sub _request_params {
   (undef, $params) = validate($self, $params, 'ids');
   $params->{ids} //= [$self->stash('id') // $self->stash('attachment_id')];
   Bugzilla::API::V1::Util->split_include_exclude($params);
+
+  # The string "false" from a query string or form body would otherwise be true.
+  my $type_error = coerce_booleans($params, 'is_hidden');
+  return (undef, 'invalid_params', {type_error => $type_error}) if $type_error;
 
   return ($params, undef);
 }

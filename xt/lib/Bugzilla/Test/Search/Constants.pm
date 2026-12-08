@@ -534,6 +534,7 @@ use constant MULTI_BOOLEAN_OVERRIDE => (
 use constant NEGATIVE_MULTI_BOOLEAN_OVERRIDE => (
   'attachments.ispatch'    => {value => '1,1', contains => [2, 3, 4, 5]},
   'attachments.isobsolete' => {value => '1,1', contains => [2, 3, 4, 5]},
+  'attachments.ishidden'   => {value => '1,1', contains => [2, 3, 4, 5]},
   'attachments.isprivate'  => {value => '1,1', contains => [2, 3, 4, 5]},
   cclist_accessible        => {value => '1,1', contains => [2, 3, 4, 5]},
   reporter_accessible      => {value => '1,1', contains => [2, 3, 4, 5]},
@@ -679,6 +680,7 @@ use constant TESTS => {
         bug_id                   => {value => '<2-id>'},
         'attachments.isprivate'  => {value => 1, contains => [2, 3, 4]},
         'attachments.isobsolete' => {value => 1, contains => [2, 3, 4]},
+        'attachments.ishidden'   => {value => 1, contains => [2, 3, 4]},
         'attachments.ispatch'    => {value => 1, contains => [2, 3, 4]},
         cclist_accessible        => {value => 1, contains => [2, 3, 4, 5]},
         reporter_accessible      => {value => 1, contains => [2, 3, 4, 5]},
@@ -703,6 +705,7 @@ use constant TESTS => {
       value    => '<1>',
       override => {
         'attachments.isobsolete' => {value => 0, contains => [2, 3, 4]},
+        'attachments.ishidden'   => {value => 0, contains => [2, 3, 4]},
         'attachments.ispatch'    => {value => 0, contains => [2, 3, 4]},
         'attachments.isprivate'  => {value => 0, contains => [2, 3, 4]},
         cclist_accessible        => {value => 0, contains => [2, 3, 4, 5]},
@@ -734,6 +737,7 @@ use constant TESTS => {
         blocked                  => {contains => [2]},
         'attachments.ispatch'    => {value    => 0, contains => [1]},
         'attachments.isobsolete' => {value    => 0, contains => [1]},
+        'attachments.ishidden'   => {value    => 0, contains => [1]},
         'attachments.isprivate'  => {value    => 0, contains => [1]},
         cclist_accessible        => {value    => 0, contains => [1]},
         reporter_accessible      => {value    => 0, contains => [1]},
@@ -752,6 +756,7 @@ use constant TESTS => {
       override => {
         'attachments.ispatch'    => {value => 1,     contains => [1]},
         'attachments.isobsolete' => {value => 1,     contains => [1]},
+        'attachments.ishidden'   => {value => 1,     contains => [1]},
         'attachments.isprivate'  => {value => 1,     contains => [1]},
         cclist_accessible        => {value => 1,     contains => [1]},
         reporter_accessible      => {value => 1,     contains => [1]},
@@ -947,6 +952,7 @@ use constant INJECTION_BROKEN_FIELD => {
 
   # Pg can't run injection tests against integer or date fields. See bug 577557.
   'attachments.isobsolete' => {db_skip => ['Pg']},
+  'attachments.ishidden'   => {db_skip => ['Pg']},
   'attachments.ispatch'    => {db_skip => ['Pg']},
   'attachments.isprivate'  => {db_skip => ['Pg']},
   blocked                  => {db_skip => ['Pg']},

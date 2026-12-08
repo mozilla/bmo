@@ -241,4 +241,19 @@ $t->put_ok(
   );
 is(hidden_in_db($rest_id), 0, 'REST update stores is_hidden');
 
+# The query string sends booleans as the strings "true" and "false".
+$t->put_ok("/rest/bug/attachment/$rest_id?is_hidden=true" => \%auth)
+  ->status_is(200);
+is(hidden_in_db($rest_id), 1, 'REST update stores is_hidden=true as 1');
+
+$t->put_ok("/rest/bug/attachment/$rest_id?is_hidden=false" => \%auth)
+  ->status_is(200);
+is(hidden_in_db($rest_id), 0, 'REST update stores is_hidden=false as 0');
+
+$t->put_ok(
+  "/rest/bug/attachment/$rest_id" => \%auth => json => {is_hidden => 'maybe'})
+  ->status_is(400)
+  ->json_like('/message' => qr/is_hidden must be true or false/);
+is(hidden_in_db($rest_id), 0, 'REST update rejects a non-boolean is_hidden');
+
 done_testing;
