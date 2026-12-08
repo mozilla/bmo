@@ -151,13 +151,13 @@ sub get_milestones {
 
   my $product = Bugzilla::Product->check({name => trim($product_name)});
 
-  # Milestones ordered by sortkey then name
+  # Active milestones only, since a bug cannot be moved to an inactive
+  # milestone. Ordered by sortkey then name.
   my @milestones = map { {
-    id        => 0 + $_->id,
-    name      => $_->name,
-    sort_key  => 0 + $_->sortkey,
-    is_active => ($_->is_active ? \1 : \0),
-  } } @{$product->milestones};
+    id       => 0 + $_->id,
+    name     => $_->name,
+    sort_key => 0 + $_->sortkey,
+  } } grep { $_->is_active } @{$product->milestones};
 
   $self->render(
     json => {

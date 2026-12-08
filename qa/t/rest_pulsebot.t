@@ -111,6 +111,14 @@ $t->get_ok($url
   ->json_is('/bugs/0/product',          'Firefox')
   ->json_is('/bugs/0/target_milestone', '---')->json_hasnt('/bugs/0/summary');
 
+# Add an inactive milestone to Firefox; it should not be returned since
+# a bug cannot be moved to an inactive milestone
+Bugzilla->dbh->do(
+  'INSERT INTO milestones (product_id, value, sortkey, isactive)
+   SELECT id, ?, 0, 0 FROM products WHERE name = ?',
+  undef, 'Pulsebot Inactive', 'Firefox'
+);
+
 # Pulsebot needs to be able to list the milestones of a product in order to
 # pick a valid target milestone when marking a bug as fixed.
 $t->get_ok($url
@@ -118,12 +126,14 @@ $t->get_ok($url
     {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(200)
   ->json_is('/product', 'Firefox')->json_is('/default_milestone', '---')
   ->json_has('/milestones/0/id')->json_has('/milestones/0/name')
-  ->json_has('/milestones/0/sort_key')->json_has('/milestones/0/is_active');
+  ->json_has('/milestones/0/sort_key');
 
 my @milestone_names
   = map { $_->{name} } @{$t->tx->res->json->{milestones}};
 ok((grep { $_ eq 'Firefox 37' } @milestone_names),
   'Firefox 37 milestone found in product milestone list');
+ok(!(grep { $_ eq 'Pulsebot Inactive' } @milestone_names),
+  'Inactive milestone not in product milestone list');
 
 # The product can also be passed as a query parameter
 $t->get_ok($url
