@@ -24,7 +24,7 @@ use base qw(Exporter);
   trim wrap_hard wrap_comment find_wrap_point
   format_time validate_date validate_time datetime_from time_ago
   file_mod_time is_7bit_clean
-  is_safe_url
+  is_safe_url loopback_callback_url loopback_callback_origin
   bz_crypt generate_random_password
   validate_email_syntax clean_text
   get_text template_var disable_utf8
@@ -237,6 +237,30 @@ sub is_safe_url {
   return 1 if $url =~ /^$safe_url_regexp$/;
   return 1 if $url =~ /^[^\s<>\":]+[\w\/]$/i;
   return 0;
+}
+
+# Returns $url if it is an http URL on the local machine with an explicit port
+# and a plain path, such as http://127.0.0.1:8765/done, and undef otherwise.
+# Used for enter_bug.cgi's creation_callback, so a local tool that opened the
+# form learns the new bug's ID. Anything else would be an open redirect, so the
+# whole string is matched strictly rather than parsed: no userinfo, query,
+# fragment or characters that browsers and URI.pm might read differently.
+sub loopback_callback_url {
+  my ($url) = @_;
+  return undef if !defined $url || ref $url;
+  my ($port) = $url
+    =~ m{\Ahttp://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(?:/[A-Za-z0-9._~/-]*)?\z};
+  return undef if !$port || $port > 65535;
+  return $url;
+}
+
+# Returns the origin (scheme, host and port) of a URL that
+# loopback_callback_url accepted, such as http://127.0.0.1:8765.
+sub loopback_callback_origin {
+  my ($url) = @_;
+  $url = loopback_callback_url($url) // return undef;
+  my ($origin) = $url =~ m{\A(http://[^/]+)};
+  return $origin;
 }
 
 sub email_filter {

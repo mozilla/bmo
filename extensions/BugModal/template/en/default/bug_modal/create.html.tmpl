@@ -121,7 +121,8 @@
         Show Advanced Fields
       </button>
     [% END %]
-    <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided">
+    <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided
+        [%~ IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
       <button type="button" class="secondary">Use Guided Form</button>[%~~%]
     </a>
   </div>
@@ -195,7 +196,8 @@
       </div>
       <div id="component-tip">
         Not sure which component to choose? Use the
-        <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided">
+        <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided
+        [%~ IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
           Guided [% terms.Bug %] Form
         </a>
         instead to report your issue.
