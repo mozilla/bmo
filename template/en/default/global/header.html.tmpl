@@ -86,6 +86,9 @@
 [% javascript_urls.push('js/consent.js', 'js/cookie-helper.js') %]
 [% style_urls.push('skins/standard/consent.css') %]
 
+[%# Carry enter_bug.cgi's creation_callback through any bug entry form %]
+[% javascript_urls.push('js/creation-callback.js') IF creation_callback %]
+
 [%# We should be able to set the default value of the header variable
   # to the value of the title variable using the DEFAULT directive,
   # but that doesn't work if a caller sets header to the empty string
@@ -233,6 +236,7 @@
     [%# Required for the 'Auto-discovery' feature in Firefox 2 and IE 7. %]
     <link rel="search" type="application/opensearchdescription+xml"
                        title="[% terms.BugzillaTitle %]" href="[% basepath FILTER none %]search_plugin.cgi">
+    [% PROCESS 'bug/create/creation-callback.html.tmpl' IF creation_callback %]
     [% Hook.process("additional_header") %]
   </head>
 

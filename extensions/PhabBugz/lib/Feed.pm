@@ -35,9 +35,11 @@ use Bugzilla::Extension::PhabBugz::Policy;
 use Bugzilla::Extension::PhabBugz::Revision;
 use Bugzilla::Extension::PhabBugz::User;
 use Bugzilla::Extension::PhabBugz::Util qw(
+  cc_triage_owner
   create_revision_attachment
+  get_attachment_revisions
   get_bug_role_phids
-  is_attachment_phab_revision
+  get_revision_attachment
   request
   set_attachment_approval_flags
   set_bug_assignee
@@ -732,6 +734,11 @@ sub process_revision_change {
     # Always make sure secure-revison and proper bmo-<group> project tags are on the revision.
     $revision->set_private_project_tags($set_project_names);
 
+    # When a revision is first attached to a private bug, CC the triage
+    # owner so they can see the revision. This is only done once so that
+    # removing themselves from the CC list sticks.
+    cc_triage_owner($bug) if !get_revision_attachment($bug, $revision);
+
     # Subscriber list of the private revision should always match
     # the bug roles such as assignee, qa contact, and cc members.
     my $subscribers = get_bug_role_phids($bug);
@@ -962,28 +969,15 @@ sub process_new_user {
 
     my $bug = Bugzilla::Bug->new({id => $bug_id, cache => 1});
 
-    my @attachments
-      = grep { is_attachment_phab_revision($_) } @{$bug->attachments()};
+    my $revisions = get_attachment_revisions($bug) || [];
 
-    foreach my $attachment (@attachments) {
-      my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-
-      if (!$revision_id) {
-        WARN( "Skipping "
-            . $attachment->filename
-            . " on bug $bug_id. Filename should be fixed.");
-        next;
-      }
-
-      INFO("Processing revision D$revision_id");
-
-      my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-        {ids => [int($revision_id)]});
+    foreach my $revision (@$revisions) {
+      INFO('Processing revision D' . $revision->id);
 
       $revision->add_subscriber($phab_user->phid);
       $revision->update();
 
-      INFO("Revision $revision_id updated");
+      INFO('Revision ' . $revision->id . ' updated');
     }
   }
 

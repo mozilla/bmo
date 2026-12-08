@@ -20,9 +20,14 @@ use Bugzilla::Logging;
 use Bugzilla::Mailer qw(MessageToMTA);
 use Bugzilla::Extension::PhabBugz::Constants;
 use Bugzilla::Extension::PhabBugz::User;
-use Bugzilla::Extension::PhabBugz::Util qw(request);
+use Bugzilla::Extension::PhabBugz::Util qw(
+  cc_triage_owner
+  is_attachment_phab_revision
+  request
+);
 use Bugzilla::Util qw(clean_text);
 
+use List::Util qw(any);
 use Try::Tiny;
 
 our $VERSION = '0.01';
@@ -99,6 +104,26 @@ sub object_end_of_update {
   };
 
   Bugzilla->error_mode($orig_error_mode);
+}
+
+# A public bug that already has revisions and is then made private does not
+# go through the feed daemon, so CC the triage owner here, the same as when a
+# revision is first attached to a private bug (see PhabBugz::Feed). The CC is
+# saved by this same update, and the Push connector then adds them as a
+# subscriber of the now private revisions.
+sub bug_start_of_update {
+  my ($self, $args)    = @_;
+  my ($bug,  $old_bug) = @$args{qw(bug old_bug)};
+
+  # cc_triage_owner checks privacy too; checking here first avoids loading
+  # the attachments on every public bug update.
+  return
+       if !Bugzilla->params->{phabricator_enabled}
+    || @{$old_bug->groups_in}
+    || !@{$bug->groups_in}
+    || !any { is_attachment_phab_revision($_) } @{$bug->attachments};
+
+  cc_triage_owner($bug);
 }
 
 sub object_start_of_update {

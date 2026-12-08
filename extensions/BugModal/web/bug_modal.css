@@ -641,7 +641,8 @@ input[type="number"] {
   display: flex;
 }
 
-#attachments-actions button {
+#attachments-actions button,
+#attachments-actions .button {
   margin: 2px;
 }
 

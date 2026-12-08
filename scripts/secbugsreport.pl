@@ -27,8 +27,6 @@ use Bugzilla::Report::SecurityRisk;
 use DateTime;
 use URI;
 use JSON::MaybeXS;
-use Mojo::File qw(path);
-use Data::Dumper;
 use Types::Standard qw(Int);
 
 BEGIN { Bugzilla->extensions }
@@ -186,10 +184,6 @@ my $email_moderate_low = Email::MIME->create(
 );
 
 MessageToMTA($email_moderate_low);
-
-my $report_dump_file = path(bz_locations->{datadir}, "$year-$month-$day.dump");
-$report_dump_file->spurt(Dumper($report_crit_high));
-# Don't dump moderate low
 
 sub build_bugs_link {
   my ($arr, $product) = @_;

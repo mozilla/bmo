@@ -279,6 +279,21 @@
     [% title = "Attachment Deletion Disabled" %]
     Attachment deletion is disabled on this installation.
 
+  [% ELSIF error == "attachment_zip_disabled" %]
+    [% title = "ZIP Download Disabled" %]
+    Downloading attachments as a ZIP file is disabled on this installation.
+
+  [% ELSIF error == "attachment_zip_empty" %]
+    [% title = "No Attachments To Download" %]
+    This [% terms.bug %] has no attachments you can download.
+
+  [% ELSIF error == "attachment_zip_too_large" %]
+    [% title = "Attachments Too Large" %]
+    The attachments on this [% terms.bug %] total
+    [%+ total_size FILTER unitconvert %], which is more than the
+    [%+ max_size FILTER unitconvert %] that can be downloaded as one ZIP file.
+    Please download them individually.
+
   [% ELSIF error == "attachment_removed" %]
     [% title = "Attachment Removed" %]
     The attachment you are attempting to access has been removed.

@@ -35,7 +35,7 @@ BEGIN {
 
 use Bugzilla::Test::MockLocalconfig (urlbase => 'http://bmo.test');
 use Bugzilla::Test::MockDB;
-use Bugzilla::Test::MockParams;
+use Bugzilla::Test::MockParams (duo_uri => 'https://duo.example.test');
 
 use Bugzilla::Constants;
 
@@ -68,15 +68,53 @@ is(header_name_for(cgi => 1, action => 'quips_cgi'),
 # Native Mojo routes have always enforced and must continue to.
 is(header_name_for(), ENFORCE, 'native Mojo route enforces');
 
-# Allowlisting a script flips it to enforcing. CSP_ENFORCE_CGI is deliberately
-# empty for now, so mock it -- and mock it in Glue rather than in
-# Bugzilla::Constants, because Constants exports the sub and the helper calls
-# the copy imported into Glue's symbol table.
+# Allowlisting a script flips it to enforcing. Mock CSP_ENFORCE_CGI so this
+# case does not depend on which scripts are allowlisted -- and mock it in Glue
+# rather than in Bugzilla::Constants, because Constants exports the sub and the
+# helper calls the copy imported into Glue's symbol table.
 {
   my $mock = mock 'Bugzilla::App::Plugin::Glue' =>
     (override => [CSP_ENFORCE_CGI => sub { {quips_cgi => 1} }]);
   is(header_name_for(cgi => 1, action => 'quips_cgi'),
     ENFORCE, 'allowlisted CGI script enforces');
+}
+
+# Bug 2097381: account and login pages, verified clean and allowlisted.
+foreach my $action (qw(
+  index_cgi
+  oauth2_cgi
+  relogin_cgi
+  reset_password_cgi
+  token_cgi
+  editwhines_cgi
+))
+{
+  is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
+}
+
+# userprefs.cgi stays report-only: its prefs tabs still carry inline event
+# handlers (email, saved searches, BugmailFilter) and the MFA tab embeds
+# same-origin iframes that DEFAULT_CSP's frame_src does not allow.
+is(header_name_for(cgi => 1, action => 'userprefs_cgi'),
+  REPORT_ONLY, 'userprefs.cgi is report-only');
+
+# Bug 2097380: admin pages, verified clean and allowlisted.
+foreach my $action (qw(
+  admin_cgi
+  editclassifications_cgi
+  editcomponents_cgi
+  editgroups_cgi
+  editkeywords_cgi
+  editmilestones_cgi
+  editproducts_cgi
+  editsettings_cgi
+  editvalues_cgi
+  editversions_cgi
+  sanitycheck_cgi
+  view_job_queue_cgi
+))
+{
+  is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
 }
 
 # show_bug.cgi is not in the allowlist, so every format except modal (which
@@ -111,6 +149,21 @@ is(
   );
 }
 
+# Duo MFA answers the login form's POST with a redirect to Duo, and form-action
+# is checked against redirects, so an enforcing login page must allow it.
+{
+  my $c = Bugzilla::App::Controller::CGI->new(
+    app => $t->app,
+    tx  => Mojo::Transaction::HTTP->new
+  );
+  $c->stash(action => 'index_cgi');
+  like(
+    $c->content_security_policy->value,
+    qr{form-action [^;]*https://duo\.example\.test},
+    'form-action allows the configured Duo origin'
+  );
+}
+
 # End to end, so the header name really reaches the response rather than just
 # the helper's return value.
 #
@@ -119,7 +172,10 @@ is(
 # the whole test process down with it -- Bugzilla::Error calls a bare exit
 # (Bugzilla/Error.pm:152) that CGI::Compile's override does not reach. Its
 # enforcing mode is pinned above at the helper level instead.
-$t->get_ok('/home')->header_exists(REPORT_ONLY)->header_exists_not(ENFORCE);
+#
+# /home is index.cgi, which is allowlisted, so this checks that the enforcing
+# header (not just the helper's answer) reaches the response.
+$t->get_ok('/home')->header_exists(ENFORCE)->header_exists_not(REPORT_ONLY);
 
 # Only document responses carry a policy at all, which is what stops the native
 # routes' enforcing mode from reaching API responses. Pinned in t/csp-scope.t;

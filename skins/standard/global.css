@@ -684,6 +684,7 @@ option:checked {
 }
 
 button,
+a.button,
 input[type="button"],
 input[type="submit"] {
   display: inline-block;
@@ -724,6 +725,7 @@ button.ghost:disabled {
 }
 
 button:hover,
+a.button:hover,
 input[type="submit"]:hover,
 input[type="button"]:hover {
   border-color: var(--hovered-secondary-button-border-color);
@@ -732,12 +734,14 @@ input[type="button"]:hover {
 }
 
 button:focus-visible,
+a.button:focus-visible,
 input[type="submit"]:focus-visible,
 input[type="button"]:focus-visible {
   border-color: var(--focused-control-border-color);
 }
 
 button:active,
+a.button:active,
 input[type="submit"]:active,
 input[type="button"]:active {
   border-color: var(--pressed-secondary-button-border-color);

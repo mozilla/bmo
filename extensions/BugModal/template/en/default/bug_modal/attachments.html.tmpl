@@ -12,7 +12,10 @@
   # obsolete_attachments: count of obsolete attachment objects
   # external_attachments: count of non-obsolete external attachments
   # external_attachments_total: count of all external attachments (incl. obsolete)
-  # attachment_hide_types: hash of content types hidden behind "Show External"
+  # hidden_attachments_total: count of all attachments marked hidden by default
+  #   (incl. obsolete and external)
+  # downloadable_attachments: count of active, non-external attachments with
+  #   data, i.e. the ones the "Download All (ZIP)" link gets
   #%]
 
 [% IF active_attachments || obsolete_attachments %]
@@ -23,14 +26,15 @@
       attachment_rendered = 0;
       Hook.process("row");
       NEXT IF attachment_rendered;
-      is_external = attachment_hide_types.${attachment.contenttype} ? 1 : 0;
+      is_external = attachment.is_external;
     %]
     <tr data-attachment-id="[% attachment.id FILTER none %]" class="
         [%~ " bz_private" IF attachment.isprivate %]
         [%~ " attach-obsolete" IF attachment.isobsolete %]
         [%~ " attach-external" IF is_external %]
+        [%~ " attach-hidden" IF attachment.ishidden %]
         [%~ " attach-patch" IF attachment.can_review %]
-    " [% IF attachment.isobsolete || is_external %]style="display:none"[% END %]>
+    " [% IF attachment.isobsolete || is_external || attachment.ishidden %]style="display:none"[% END %]>
       <td class="attach-desc-td">
         <div class="attach-desc">
           <a href="[% basepath FILTER none %]attachment.cgi?id=[% attachment.id FILTER none %]"
@@ -105,8 +109,16 @@
         <button type="button" role="none" id="attachments-add-btn" class="secondary">Attach New File</button>
       </a>
     [% END %]
+    [%# attachment_zip_max_size 0 turns the ZIP download off. %]
+    [% IF user.id && downloadable_attachments && Param('attachment_zip_max_size') %]
+      <a href="[% basepath FILTER none %]attachment.cgi?bugid=[% bug.id FILTER uri %]&amp;action=zip"
+         id="attachments-zip-link" class="button secondary">Download All (ZIP)</a>
+    [% END %]
     [% IF external_attachments_total %]
       <button type="button" id="attachments-external-btn" class="secondary">Show External</button>
+    [% END %]
+    [% IF hidden_attachments_total %]
+      <button type="button" id="attachments-hidden-btn" class="secondary">Show Hidden</button>
     [% END %]
     [% IF obsolete_attachments %]
       <button type="button" id="attachments-obsolete-btn" class="secondary">Show Obsolete</button>

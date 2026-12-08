@@ -33,8 +33,8 @@ use constant INVALID_FIELD_ID   => -1;
 sub GLOBAL_GENERAL_FIELDS {
   my @fields = qw(
     attach_data.thedata
-    attachments.description attachments.filename attachments.isobsolete
-    attachments.ispatch attachments.isprivate attachments.mimetype
+    attachments.description attachments.filename attachments.ishidden
+    attachments.isobsolete attachments.ispatch attachments.isprivate attachments.mimetype
     attachments.submitter
     flagtypes.name requestees.login_name setters.login_name
     alias assigned_to blocked bug_file_loc bug_group bug_id cc

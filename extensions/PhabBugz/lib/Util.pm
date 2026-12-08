@@ -31,9 +31,11 @@ use Mojo::JSON      qw(encode_json);
 use base qw(Exporter);
 
 our @EXPORT = qw(
+  cc_triage_owner
   create_revision_attachment
   get_attachment_revisions
   get_bug_role_phids
+  get_revision_attachment
   intersect
   is_attachment_phab_revision
   is_auto_assign_excluded
@@ -199,23 +201,37 @@ sub set_attachment_approval_flags {
   $attachment->set_flags(\@old_flags, \@new_flags);
 }
 
+sub _revision_uri {
+  my ($revision) = @_;
+  my $phab_base_uri = Bugzilla->params->{phabricator_base_uri};
+  ThrowUserError('invalid_phabricator_uri') unless $phab_base_uri;
+  return $phab_base_uri . 'D' . $revision->id;
+}
+
+# Returns the bug's attachment pointing at the given revision, or undef if the
+# revision has not been attached to this bug yet.
+sub get_revision_attachment {
+  state $check = compile(Bug, Revision);
+  my ($bug, $revision) = $check->(@_);
+
+  my $revision_uri = _revision_uri($revision);
+  return
+    first { trim($_->data) eq $revision_uri }
+    grep { is_attachment_phab_revision($_) } @{$bug->attachments};
+}
+
 sub create_revision_attachment {
   state $check = compile(Bug, Revision, Str, User);
   my ($bug, $revision, $timestamp, $submitter) = $check->(@_);
 
-  my $phab_base_uri = Bugzilla->params->{phabricator_base_uri};
-  ThrowUserError('invalid_phabricator_uri') unless $phab_base_uri;
-
-  my $revision_uri = $phab_base_uri . "D" . $revision->id;
-
   # Check for previous attachment with same revision id.
   # If one matches then return it instead. This is fine as
   # BMO does not contain actual diff content.
-  my @review_attachments
-    = grep { is_attachment_phab_revision($_) } @{$bug->attachments};
-  my $attachment = first { trim($_->data) eq $revision_uri } @review_attachments;
+  my $attachment = get_revision_attachment($bug, $revision);
 
   if (!defined $attachment) {
+    my $revision_uri = _revision_uri($revision);
+
     # No attachment is present, so we can now create new one
 
     if (!$timestamp) {
@@ -267,6 +283,40 @@ sub intersect {
   my ($list1, $list2) = @_;
   my %e = map { $_ => undef } @{$list1};
   return grep { exists($e{$_}) } @{$list2};
+}
+
+# Adds the component triage owner to the CC list of a private bug so that they
+# become a subscriber of its private revisions. Triage owners can see private
+# bugs in their component only while they are members of the
+# mozilla-employee-confidential group (see Bugzilla::User::visible_bugs), so
+# the same restriction applies here. The CC change is not saved; the caller is
+# responsible for calling $bug->update.
+sub cc_triage_owner {
+  state $check = compile(Bug);
+  my ($bug) = $check->(@_);
+
+  return if !@{$bug->groups_in};
+
+  my $triage_owner = $bug->component_obj->triage_owner;
+  return
+       if !$triage_owner
+    || !$triage_owner->is_enabled
+    || !$triage_owner->is_employee_confidential;
+
+  try {
+    $bug->add_cc($triage_owner);
+    INFO( 'Added triage owner '
+        . $triage_owner->login
+        . ' to CC list of bug '
+        . $bug->id);
+  }
+  catch {
+    WARN( 'Unable to add triage owner '
+        . $triage_owner->login
+        . ' to CC list of bug '
+        . $bug->id
+        . ": $_");
+  };
 }
 
 sub get_bug_role_phids {
@@ -338,11 +388,7 @@ sub set_bug_assignee {
   # created and persists across a commandeer, so it identifies the original
   # (possibly excluded, e.g. Hackbot) author even after the revision author
   # has changed.
-  my $revision_uri = Bugzilla->params->{phabricator_base_uri} . 'D' . $revision->id;
-  my $attachment = first {
-    is_attachment_phab_revision($_) && trim($_->data) eq $revision_uri
-  }
-  @{$bug->attachments};
+  my $attachment = get_revision_attachment($bug, $revision);
 
   my $submitter = $revision->author->bugzilla_user;
 
@@ -386,20 +432,36 @@ sub get_attachment_revisions {
 
   return unless @attachments;
 
-  my @revision_ids;
+  # The attachment filename only names a revision and can be edited by the
+  # attacher or editbugs users. Phabricator's bugzilla.bug-id is the real
+  # binding, so only return revisions that belong to this bug.
+  my @revisions;
   foreach my $attachment (@attachments) {
     my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-    next if !$revision_id;
-    push(@revision_ids, int($revision_id));
-  }
+    if (!$revision_id) {
+      WARN('Skipping '
+          . $attachment->filename
+          . ' on bug '
+          . $bug->id
+          . '. Filename should be fixed.');
+      next;
+    }
 
-  return unless @revision_ids;
-
-  my @revisions;
-  foreach my $revision_id (@revision_ids) {
     my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-      {ids => [$revision_id]});
-    push @revisions, $revision if $revision;
+      {ids => [int($revision_id)]});
+    next if !$revision;
+
+    if (($revision->bug_id // '') ne $bug->id) {
+      WARN('Skipping attachment '
+          . $attachment->id
+          . ' on bug '
+          . $bug->id
+          . ": revision D$revision_id belongs to bug "
+          . ($revision->bug_id // 'none'));
+      next;
+    }
+
+    push @revisions, $revision;
   }
 
   return \@revisions;

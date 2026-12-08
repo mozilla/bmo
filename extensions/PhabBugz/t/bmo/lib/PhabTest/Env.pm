@@ -40,6 +40,7 @@ use warnings;
 
 use Bugzilla;
 use Bugzilla::Bug;
+use Bugzilla::Component;
 use Bugzilla::Config qw(SetParam);
 use Bugzilla::Constants;
 use Bugzilla::Group;
@@ -235,6 +236,48 @@ sub bug {
   return Bugzilla::Bug->new($bug->id);
 }
 
+# Point the triage owner of Firefox :: General, the component of every bug()
+# that does not name one, at $login ('' for none). The original owner is put
+# back by restore_triage_owner(), which teardown also calls.
+sub set_triage_owner {
+  my ($self, $login) = @_;
+  if (!exists $self->{original_triage_owner}) {
+    my $original = _general_component()->triage_owner;
+    $self->{original_triage_owner} = $original ? $original->login : '';
+  }
+  $self->_update_triage_owner($login);
+  return $self;
+}
+
+sub restore_triage_owner {
+  my ($self) = @_;
+  return $self if !exists $self->{original_triage_owner};
+  $self->_update_triage_owner(delete $self->{original_triage_owner});
+  return $self;
+}
+
+sub _update_triage_owner {
+  my ($self, $login) = @_;
+  my $restore   = Bugzilla->set_user($self->{admin}, scope_guard => 1);
+  my $component = _general_component();
+  $component->set_triage_owner($login);
+  $component->update;
+}
+
+sub _general_component {
+  return Bugzilla::Component->new({
+    product => Bugzilla::Product->new({name => 'Firefox'}),
+    name    => 'General'
+  });
+}
+
+# True if $user is on the CC list of $bug as saved in the database.
+sub is_cc {
+  my ($self, $bug, $user) = @_;
+  return
+    grep { $_->id == $user->id } @{Bugzilla::Bug->new($bug->id)->cc_users};
+}
+
 # A saved feed cursor is always a story the daemon already processed, so
 # tell the fake Conduit it exists.
 sub save_cursor {
@@ -303,6 +346,7 @@ sub teardown {
 
   # Each step runs on its own so one failure does not skip the rest.
   _try_step($_) foreach reverse @{$self->{cleanups}};
+  _try_step(sub { $self->restore_triage_owner });
 
   _try_step(sub {
     $dbh->do(

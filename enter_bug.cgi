@@ -47,6 +47,24 @@ my $dbh      = Bugzilla->dbh;
 my $template = Bugzilla->template;
 my $vars     = {};
 
+# A local tool that opened this form can ask to be told the new bug's ID:
+# post_bug.cgi redirects the browser to this loopback URL after filing. This
+# is set up before anything that can render a page and exit (the guided form,
+# the product chooser) so that every form below carries it. The redirect
+# follows the form's POST, so browsers check it against this page's CSP
+# form-action: allow the callback's one origin, on this page only.
+my $creation_callback
+  = loopback_callback_url(scalar $cgi->param('creation_callback'));
+if ($creation_callback) {
+  $vars->{'creation_callback'} = $creation_callback;
+  my %csp = DEFAULT_CSP();
+  Bugzilla->request_cache->{mojo_controller}->content_security_policy(
+    form_action => [
+      @{$csp{form_action}}, loopback_callback_origin($creation_callback)
+    ]
+  );
+}
+
 # BMO add a hook for the guided extension
 Bugzilla::Hook::process('enter_bug_start', {vars => $vars});
 
