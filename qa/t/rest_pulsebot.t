@@ -135,6 +135,13 @@ ok((grep { $_ eq 'Firefox 37' } @milestone_names),
 ok(!(grep { $_ eq 'Pulsebot Inactive' } @milestone_names),
   'Inactive milestone not in product milestone list');
 
+Bugzilla->dbh->do(
+  'DELETE FROM milestones
+    WHERE value = ?
+      AND product_id = (SELECT id FROM products WHERE name = ?)',
+  undef, 'Pulsebot Inactive', 'Firefox'
+);
+
 # The product can also be passed as a query parameter
 $t->get_ok($url
     . 'rest/pulsebot/product/milestones?product=Firefox' =>
