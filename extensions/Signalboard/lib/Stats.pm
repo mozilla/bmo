@@ -69,8 +69,10 @@ sub summarize {
 }
 
 # The run's themes that $user can see at least one bug of, each as
-# {theme => Theme, bugs => [Bugzilla::Bug], %summary}, heaviest first. The
-# unclassified bugs are returned separately, with their own summary.
+# {theme => Theme, bugs => [Bugzilla::Bug], redacted, %summary}, heaviest
+# first. redacted is true when $user can't see every bug of the theme, whose
+# text may then describe those bugs. The unclassified bugs are returned
+# separately, with their own summary.
 sub themes {
   my ($run, $user) = @_;
 
@@ -78,9 +80,19 @@ sub themes {
   push @{$bugs_of{$_->{theme_id} // ''}}, $_->{bug}
     foreach @{visible_bugs($run, $user)};
 
-  my @themes
-    = map { {theme => $_, bugs => $bugs_of{$_->id}, %{summarize($bugs_of{$_->id})}
-    } } grep { $bugs_of{$_->id} } @{$run->themes};
+  my %total;
+  $total{$_->{theme_id}}++
+    foreach grep { defined $_->{theme_id} } @{$run->bug_rows};
+
+  my @themes = map {
+    my $bugs = $bugs_of{$_->id};
+    +{
+      theme    => $_,
+      bugs     => $bugs,
+      redacted => @$bugs < $total{$_->id},
+      %{summarize($bugs)}
+    }
+  } grep { $bugs_of{$_->id} } @{$run->themes};
 
   my $unclassified = $bugs_of{''} // [];
   return ([sort _by_weight @themes],

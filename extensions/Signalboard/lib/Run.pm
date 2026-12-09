@@ -129,7 +129,7 @@ sub _check_report {
   my $unclassified = $params->{unclassified} // [];
 
   _report_error('themes must be a list of objects')
-    if ref $themes ne 'ARRAY' || first { ref $_ ne 'HASH' } @$themes;
+    if ref $themes ne 'ARRAY' || grep { ref $_ ne 'HASH' } @$themes;
   _report_error('unclassified must be a list of bug ids')
     if ref $unclassified ne 'ARRAY';
 

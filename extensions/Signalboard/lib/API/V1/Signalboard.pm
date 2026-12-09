@@ -263,7 +263,7 @@ sub _run_to_hash {
   return {
     id            => $run->id,
     creation_time => Bugzilla::API::V1::Util->type('dateTime', $run->creation_ts),
-    creator       => $run->creator->login,
+    creator       => Bugzilla::API::V1::Util->type('email', $run->creator->login),
     source        => $run->source,
   };
 }
@@ -279,13 +279,15 @@ sub _summary_to_hash {
 }
 
 sub _theme_to_hash {
-  my ($entry) = @_;
-  my $theme = $entry->{theme};
+  my ($entry)  = @_;
+  my $theme    = $entry->{theme};
+  my $redacted = $entry->{redacted};
   return {
     slug             => $theme->slug,
-    title            => $theme->title,
-    summary          => $theme->summary,
-    measurement_plan => $theme->measurement_plan,
+    title            => $redacted ? undef : $theme->title,
+    summary          => $redacted ? undef : $theme->summary,
+    measurement_plan => $redacted ? undef : $theme->measurement_plan,
+    redacted         => Bugzilla::API::V1::Util->type('boolean', $redacted),
     %{_summary_to_hash($entry)}, bugs => [map { $_->id } @{$entry->{bugs}}],
   };
 }

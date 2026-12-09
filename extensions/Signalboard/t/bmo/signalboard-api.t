@@ -207,7 +207,8 @@ my %refused = (
     qr/one or more bug ids/,
     {themes => [{slug => 'a', title => 'A', bugs => []}]}
   ],
-  'no bugs' => [qr/no bugs/, {themes => []}],
+  'no bugs'             => [qr/no bugs/,         {themes => []}],
+  'theme not an object' => [qr/list of objects/, {themes => [0]}],
 );
 
 foreach my $case (sort keys %refused) {
@@ -277,11 +278,31 @@ $t->get_ok($themes_url => $auth{reader})
 add_to_group($reader, $secret);
 Bugzilla->memcached->clear_all();
 $t->get_ok($themes_url => $auth{reader})
-  ->json_is('/themes/0/slug' => 'sync', 'a group member sees it');
+  ->json_is('/themes/0/slug'     => 'sync')
+  ->json_is('/themes/0/redacted' => Mojo::JSON->false)
+  ->json_is('/themes/0/title'    => 'Sync', 'a group member sees it');
 $dbh->do('DELETE FROM user_group_map WHERE group_id = ?', undef, $secret->id);
 Bugzilla->memcached->clear_all();
-make_public($s2_open);
 make_public($s4_open);
+
+# A theme with only some of its bugs hidden keeps its slug and visible counts,
+# but not the text that may describe the hidden bugs.
+$t->get_ok($themes_url => $auth{reader})
+  ->json_is('/themes/1/slug'     => 'sync')
+  ->json_is('/themes/1/bugs'     => [$s4_open])
+  ->json_is('/themes/1/redacted' => Mojo::JSON->true)
+  ->json_is('/themes/1/title'    => undef)
+  ->json_is('/themes/1/summary'  => undef)
+  ->json_is(
+  '/themes/1/measurement_plan' => undef,
+  'partly hidden theme redacted'
+  );
+$t->get_ok('/rest/signalboard/rank?themes=1' => $auth{reader});
+my ($ranked_sync)
+  = grep { $_->{slug} eq 'sync' && $_->{component} eq $component->name }
+  @{$t->tx->res->json};
+is($ranked_sync->{title}, undef, 'redacted in the theme ranking too');
+make_public($s2_open);
 
 ###############################################################################
 # Bugs, filtered
