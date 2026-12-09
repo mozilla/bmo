@@ -100,6 +100,7 @@ use constant PULSEBOT_BUG_UPDATE_FIELDS => qw(
   comment_tags
   keywords
   resolution
+  target_milestone
 );
 
 use constant PHAB_FEED_MAX_RETRIES => $ENV{PHAB_FEED_MAX_RETRIES} // 100;
