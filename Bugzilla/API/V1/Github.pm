@@ -374,8 +374,9 @@ sub push_comment {
   my @updated_bug_ids;
   $dbh->bz_start_transaction;
 
-  # Actually create the comments in this loop
-  foreach my $bug_id (keys %update_bugs) {
+  # Actually create the comments in this loop. Sorted so concurrent pushes
+  # lock bugs in the same order and cannot deadlock each other.
+  foreach my $bug_id (sort { $a <=> $b } keys %update_bugs) {
     my $bug = Bugzilla::Bug->new({id => $bug_id, cache => 1});
     # Skip bug silently if it does not exist
     next if $bug->{error};
