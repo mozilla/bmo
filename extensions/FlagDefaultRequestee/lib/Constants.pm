@@ -18,7 +18,6 @@ our @EXPORT = qw(
 );
 
 use constant FLAGTYPE_TEMPLATES => (
-  "bug/edit.html.tmpl",
   "bug/create/create.html.tmpl",
   "bug/create/create-modal.html.tmpl",
   "attachment/edit.html.tmpl",

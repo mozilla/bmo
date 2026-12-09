@@ -46,9 +46,6 @@ $(function() {
   var summary_container = document.getElementById('static_bug_status');
   if (summary_container) {
     var needinfo_comment_div = '[% INCLUDE needinfo_comment_div FILTER js %]';
-    if (document.getElementById('inline-history-ext')) {
-      needinfo_comment_div = inline_history.getNeedinfoDiv();
-    }
 
     if (needinfo_comment_div) {
       var a = document.createElement('a');
