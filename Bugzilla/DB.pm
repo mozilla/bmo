@@ -1510,9 +1510,14 @@ sub _bz_init_schema_storage {
 
 =cut
 
+# Handles outlive requests, so re-read the stored schema once per request (the
+# request cache is cleared before each one) to see changes checksetup.pl made
+# in another process, and re-parse it only when it differs.
 sub _bz_real_schema {
-  my ($self) = @_;
-  return $self->{private_real_schema} if exists $self->{private_real_schema};
+  my ($self)  = @_;
+  my $checked = Bugzilla->request_cache->{bz_real_schema_checked} //= {};
+  return $self->{private_real_schema}
+    if $self->{private_real_schema} && $checked->{refaddr $self};
 
   my $bz_schema;
   unless ($bz_schema = Bugzilla->memcached->get({key => 'bz_schema'})) {
@@ -1523,9 +1528,18 @@ sub _bz_real_schema {
 
   (die "_bz_real_schema tried to read the bz_schema table but it's empty!")
     if !$bz_schema;
+  $checked->{refaddr $self} = 1;
+
+  my ($data, $version) = @$bz_schema;
+  my $stored = $self->{private_real_schema_stored};
+  return $self->{private_real_schema}
+    if $self->{private_real_schema}
+    && $stored->[0] eq $data
+    && $stored->[1] eq $version;
 
   $self->{private_real_schema}
-    = $self->_bz_schema->deserialize_abstract($bz_schema->[0], $bz_schema->[1]);
+    = $self->_bz_schema->deserialize_abstract($data, $version);
+  $self->{private_real_schema_stored} = [$data, $version];
 
   return $self->{private_real_schema};
 }
@@ -1570,6 +1584,7 @@ sub _bz_store_real_schema {
   $sth->bind_param(1, $store_me, $self->BLOB_TYPE);
   $sth->bind_param(2, $schema_version);
   $sth->execute();
+  $self->{private_real_schema_stored} = [$store_me, $schema_version];
 
   Bugzilla->memcached->clear({key => 'bz_schema'});
 }
