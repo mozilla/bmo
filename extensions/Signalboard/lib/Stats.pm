@@ -84,15 +84,17 @@ sub themes {
   $total{$_->{theme_id}}++
     foreach grep { defined $_->{theme_id} } @{$run->bug_rows};
 
-  my @themes = map {
-    my $bugs = $bugs_of{$_->id};
-    +{
-      theme    => $_,
+  my @themes;
+  foreach my $theme (@{$run->themes}) {
+    my $bugs = $bugs_of{$theme->id} || next;
+    push @themes,
+      {
+      theme    => $theme,
       bugs     => $bugs,
-      redacted => @$bugs < $total{$_->id},
+      redacted => @$bugs < $total{$theme->id},
       %{summarize($bugs)}
-    }
-  } grep { $bugs_of{$_->id} } @{$run->themes};
+      };
+  }
 
   my $unclassified = $bugs_of{''} // [];
   return ([sort _by_weight @themes],
