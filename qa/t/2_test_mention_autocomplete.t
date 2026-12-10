@@ -9,7 +9,8 @@
 # (extensions/Needinfo/web/js/mention-autocomplete.js). /rest/user/suggest is
 # stubbed so the test controls exactly which accounts come back, and only the
 # client-side logic is exercised: which text triggers a lookup, the filtering
-# of the response and inserting the picked nickname. The server side is
+# of the response, inserting the picked token and keeping the picked login in
+# the hidden mention_logins field. The server side is
 # covered by extensions/Needinfo/t/bmo/mention-suggest.t.
 
 use strict;
@@ -22,24 +23,24 @@ use Test::More "no_plan";
 use QA::Util;
 
 # Replace Bugzilla.API.get with a stub that records the lookup params and
-# returns, besides one account that should be offered:
+# returns, besides an account with a nickname and one without that should be
+# offered:
 # - the logged-in user, who can't mention themselves,
-# - a nickname shared by two accounts (case-insensitively), which
-#   _users_for_mentions treats as ambiguous and doesn't resolve,
-# - a nickname ending in ".", which _extract_mentions would strip.
+# - an account the server says can't be mentioned (mention is null).
 use constant STUB_SUGGEST_JS => <<'END';
 window.__mention = { params: null };
 Bugzilla.API.get = (endpoint, params) => {
   window.__mention.params = params;
   return Promise.resolve({ users: [
-    { name: BUGZILLA.user.login, nick: 'selself', real_name: 'Myself' },
-    { name: 'one@example.com', nick: 'selone', real_name: 'Sel One' },
-    { name: 'dup1@example.com', nick: 'seldup', real_name: 'Sel Dup' },
-    { name: 'dup2@example.com', nick: 'SelDup', real_name: 'Sel Dup Too' },
-    { name: 'trail@example.com', nick: 'seltrail.', real_name: 'Sel Trail' },
+    { name: BUGZILLA.user.login, mention: 'selself', real_name: 'Myself' },
+    { name: 'one@example.com', mention: 'selone', real_name: 'Sel One' },
+    { name: 'sel+two@example.com', mention: 'sel-two', real_name: 'Sel Two' },
+    { name: 'none@example.com', mention: null, real_name: 'Sel None' },
   ] });
 };
 END
+
+use constant OFFERED => '@selone,@sel-two';
 
 # The nicknames offered, comma-separated, or '' while the list is hidden.
 use constant OFFERED_JS => <<'END';
@@ -70,24 +71,34 @@ log_in($sel, $config, 'editbugs');
 go_to_bug($sel, $bug_id);
 $driver->execute_script(STUB_SUGGEST_JS);
 
-# Real keystrokes: typing "@sel" looks up nicknames starting with "sel".
+# Real keystrokes: typing "@sel" looks up accounts matching "sel" by
+# nickname, login or real name, like other user fields.
 $sel->type_ok('comment', 'Hi @sel', 'Type a mention into the comment');
 
-# "@se" may be looked up too if typing is slower than the debounce.
-ok(wait_for_js($sel, q{return window.__mention.params?.match === '@sel'}),
-  'the lookup is for the typed nickname');
+ok(wait_for_js($sel, q{return window.__mention.params?.match === 'sel'}),
+  'the lookup is for the typed text');
 is(wait_for_js($sel, OFFERED_JS),
-  '@selone',
-  'only the unambiguous, valid nickname of another account is offered');
+  OFFERED, 'only other accounts the server gives a mention token are offered');
 
 my $params = $driver->execute_script('return window.__mention.params');
 is($params->{bug_id}, $bug_id,
   'the lookup passes the bug id so accounts that cannot see it are left out');
 
-$driver->find_element('comment', 'id')->send_keys(KEYS->{enter});
+is($params->{include_fields},
+  'name,real_name,mention,gravatar', 'the lookup asks for the mention token');
+
+$driver->find_element('comment', 'id')
+  ->send_keys(KEYS->{down_arrow}, KEYS->{enter});
 is($sel->get_value('comment'),
-  'Hi @selone ', 'Enter replaces the typed text with the nickname and a space');
+  'Hi @sel-two ', 'Enter replaces the typed text with the token and a space');
 is($driver->execute_script(OFFERED_JS), '', 'the list closes after a pick');
+is(
+  $driver->execute_script(
+    q{return document.getElementById('comment').form.elements.mention_logins?.value}
+  ),
+  'sel+two@example.com',
+  'the picked login is kept in the hidden mention_logins field'
+);
 
 # Mentions that _extract_mentions ignores get no suggestions either. Each case
 # runs through the same helper as the control, so a hidden list means the
@@ -113,7 +124,7 @@ sub check_offered {
   $driver->execute_script(SET_COMMENT_JS, $text, $caret);
 
   if ($offered) {
-    is(wait_for_js($sel, OFFERED_JS), '@selone', "suggestions for $desc");
+    is(wait_for_js($sel, OFFERED_JS), OFFERED, "suggestions for $desc");
   }
   else {
     # Longer than the 250ms lookup debounce

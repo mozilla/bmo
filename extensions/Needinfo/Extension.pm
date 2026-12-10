@@ -12,6 +12,7 @@ use warnings;
 
 use base qw(Bugzilla::Extension);
 
+use Bugzilla::API::V1::Util qw(filter_wants);
 use Bugzilla::Constants;
 use Bugzilla::Error;
 use Bugzilla::Flag;
@@ -21,11 +22,15 @@ use Bugzilla::Logging;
 use Bugzilla::User;
 use Bugzilla::User::Setting;
 
-use List::Util qw(all);
+use List::Util qw(all uniq);
 
 our $VERSION = '0.01';
 
 use constant MAX_MENTIONS => 10;
+
+# A mention token that _extract_mentions parses back unchanged (it strips a
+# trailing . or |), so the autocomplete can insert it.
+use constant MENTION_TOKEN_RE => qr/^[\p{IsAlnum}|._-]*[\p{IsAlnum}_-]\z/;
 
 # block_needinfo values that only accept needinfo requests from members of a
 # group (directly or through a group nested in it), keyed to that group.
@@ -324,7 +329,7 @@ sub _process_needinfo_params {
 # are email addresses (the @ must not follow a word character).
 #
 # The @mention autocomplete mirrors these rules in
-# extensions/Needinfo/web/js/mention-autocomplete.js (TRIGGER, VALID_NICK,
+# extensions/Needinfo/web/js/mention-autocomplete.js (TRIGGER,
 # FENCED_BLOCK and isIgnored). Keep both in sync when changing either.
 sub _extract_mentions {
   my ($text) = @_;
@@ -363,8 +368,81 @@ sub _users_for_mentions {
   return @{Bugzilla::User->new_from_list(\@ids)};
 }
 
-# Sorts the users @mentioned in a set of new comments ({thetext, isprivate}
-# hashes) on $bug, applying the safeguards described above _process_mentions.
+# Resolves the lowercased @tokens in $tokens that no nickname claims to the
+# accounts the commenter picked from the @mention autocomplete: $logins, from
+# the mention_logins form field. The comment text stays the source of truth: a
+# picked login only counts while its token (see _login_token) is still in the
+# text, so deleting a mention undoes it and the field can't add anyone the
+# comment doesn't visibly mention. Only enabled accounts without a nickname
+# are resolved, as the autocomplete inserts the nickname of the others. Two
+# picked logins with the same token are ambiguous and both dropped. Returns a
+# {lowercased token => user} hash.
+sub _users_for_logins {
+  my ($tokens, $logins) = @_;
+  my %wanted = map { $_ => 1 } @$tokens;
+
+  my %logins_by_token;
+  foreach my $login (uniq map {lc} @$logins) {
+    my $token = _login_token($login) // next;
+    push @{$logins_by_token{lc $token}}, $login if $wanted{lc $token};
+  }
+  my %token_of = map { $logins_by_token{$_}[0] => $_ }
+    grep { @{$logins_by_token{$_}} == 1 } keys %logins_by_token;
+  return {} unless %token_of;
+
+  my $dbh = Bugzilla->dbh;
+  my $ids = $dbh->selectcol_arrayref(
+    'SELECT userid FROM profiles WHERE is_enabled = 1 AND nickname IS NULL AND '
+      . $dbh->sql_in('login_name', [map { $dbh->quote($_) } keys %token_of]));
+  return {map { $token_of{lc $_->login} => $_ }
+      @{Bugzilla::User->new_from_list($ids)}};
+}
+
+# The @token for an account without a nickname: the local part of its login,
+# with characters a nickname can't have replaced by "-". Undef if nothing is
+# left.
+sub _login_token {
+  my ($login) = @_;
+  (my $token = (split /@/, $login, 2)[0]) =~ s/[^\p{IsAlnum}._-]+/-/g;
+  $token =~ s/\.+$//;
+  return $token eq '' ? undef : $token;
+}
+
+# The @token that mentions $user: their nickname, or _login_token without one.
+sub _mention_token {
+  my ($user) = @_;
+  return $user->{nickname} // _login_token($user->login);
+}
+
+# The @token the autocomplete inserts for each of $users, or undef for one
+# that can't be mentioned: a nickname _extract_mentions wouldn't parse back,
+# or the login token of an account without a nickname when an enabled
+# account's nickname is the same, as nicknames are resolved first.
+sub _mention_tokens {
+  my ($users) = @_;
+  my @tokens = map { _mention_token($_) } @$users;
+  foreach my $token (@tokens) {
+    $token = undef unless defined $token && $token =~ MENTION_TOKEN_RE;
+  }
+
+  my @nickless
+    = grep { defined $tokens[$_] && !defined $users->[$_]{nickname} } 0 .. $#tokens;
+  if (@nickless) {
+    my $dbh     = Bugzilla->dbh;
+    my %claimed = map { lc $_ => 1 } @{
+      $dbh->selectcol_arrayref(
+        'SELECT nickname FROM profiles WHERE is_enabled = 1 AND '
+          . $dbh->sql_in('nickname', [map { $dbh->quote($tokens[$_]) } @nickless])
+      )
+    };
+    $tokens[$_] = undef foreach grep { $claimed{lc $tokens[$_]} } @nickless;
+  }
+  return \@tokens;
+}
+
+# Sorts the users @mentioned in a set of new comments ({thetext, isprivate,
+# mention_logins} hashes, mention_logins being the optional array of logins
+# described above _users_for_logins) on $bug, applying the safeguards described above _process_mentions.
 # Returns {notify => [users saving would CC and needinfo], no_access => [users
 # skipped only because they can't see the bug]}. Shared by saving, the comment
 # preview and the live mention warning so they can't disagree with what
@@ -430,13 +508,17 @@ sub _sort_mentioned_users {
   my %sorted = (notify => [], no_access => []);
   return \%sorted unless Bugzilla->params->{needinfo_mentions_enabled};
 
-  # Lowercased nick => true if mentioned in at least one public comment.
+  # Lowercased token => true if mentioned in at least one public comment.
   my %public;
 
-  # The first MAX_MENTIONS distinct lowercased nicks, in order of appearance.
+  # The first MAX_MENTIONS distinct lowercased tokens, in order of appearance.
   my @nicks;
 
+  # Logins picked from the autocomplete, see _users_for_logins.
+  my @logins;
+
   foreach my $comment (@$comments) {
+    push @logins, @{$comment->{mention_logins} || []};
     foreach my $nick (map {lc} _extract_mentions($comment->{thetext})) {
       push @nicks, $nick if !exists $public{$nick} && @nicks < MAX_MENTIONS;
       $public{$nick} ||= !$comment->{isprivate};
@@ -449,9 +531,16 @@ sub _sort_mentioned_users {
   return \%sorted unless $user->in_group('editbugs', $product_id);
   my $strict_isolation = Bugzilla->params->{strict_isolation};
 
-  foreach my $mentioned (_users_for_mentions(@nicks)) {
+  my %mentioned = map { lc $_->nick => $_ } _users_for_mentions(@nicks);
+  if (my @unresolved = grep { !$mentioned{$_} } @nicks) {
+    %mentioned = (%mentioned, %{_users_for_logins(\@unresolved, \@logins)})
+      if @logins;
+  }
+
+  foreach my $nick (grep { $mentioned{$_} } @nicks) {
+    my $mentioned = $mentioned{$nick};
     next if $mentioned->id == $user->id;
-    next unless $public{lc $mentioned->nick} || $mentioned->is_insider;
+    next unless $public{$nick} || $mentioned->is_insider;
     next if $strict_isolation && !$mentioned->can_edit_product($product_id);
     my $list = $can_see->($mentioned) ? 'notify' : 'no_access';
     push @{$sorted{$list}}, $mentioned;
@@ -460,7 +549,9 @@ sub _sort_mentioned_users {
 }
 
 # GitHub-style mentions: each @nickname in a new comment, or in the description
-# of a new bug, is CC'd and gets a needinfo request. Mentions never block the
+# of a new bug, is CC'd and gets a needinfo request. Accounts without a
+# nickname are mentioned by the token the autocomplete inserts for them, see
+# _users_for_logins. Mentions never block the
 # comment from being saved; anyone who can't be needinfo'd (blocked, already
 # asked, no permission, or the needinfo type isn't multiplicable and a flag
 # exists) is only CC'd.
@@ -487,7 +578,13 @@ sub _process_mentions {
   return unless Bugzilla->usage_mode == USAGE_MODE_BROWSER;
   return if _is_mass_edit();
 
-  my @comments  = (($description // ()), @{$bug->{added_comments} || []});
+  # Logins picked from the autocomplete while writing the new comment.
+  my $field  = Bugzilla->input_params->{mention_logins};
+  my $logins = [map { split ' ' } ref $field eq 'ARRAY' ? @$field : ($field // ())];
+  my @comments = (
+    ($description // ()),
+    map { +{%$_, mention_logins => $logins} } @{$bug->{added_comments} || []}
+  );
   my @mentioned = @{_mentioned_users($bug, \@comments, $old_bug)->{notify}};
   return unless @mentioned;
 
@@ -637,11 +734,12 @@ sub _cc_and_needinfo {
 
 # Describes what saving a new comment would do with its @mentions, for the
 # live mention warning in the comment editor and the comment preview. $comment
-# is a {thetext, isprivate} hash. $target is either {bug => $bug} for a comment
+# is a {thetext, isprivate, mention_logins} hash. $target is either {bug => $bug} for a comment
 # on an existing bug, or {product => $product, component => $component,
 # groups => [group names]} for the initial comment of a bug being filed.
 # Returns a hash ref with
-#   mentions   {nick, name, needinfo} hashes, one per user that would be CC'd;
+#   mentions   {nick, name, needinfo} hashes, one per user that would be CC'd,
+#              nick being the @token that mentions them (see _mention_token);
 #              needinfo is true if they would also get a needinfo request
 #   no_access  {nick, name} hashes for users who were mentioned but can't see
 #              the bug, so get neither (a mention never grants access)
@@ -699,13 +797,14 @@ sub _describe_mentions {
       $state->{count}++;
       $state->{pending}{$_->id} = 1;
     }
-    +{nick => $_->nick, name => $_->name, needinfo => $needinfo};
+    +{nick => _mention_token($_), name => $_->name, needinfo => $needinfo};
   } @{$mentioned->{notify}};
 
   return {
     mentions  => \@mentions,
     no_access =>
-      [map { +{nick => $_->nick, name => $_->name} } @{$mentioned->{no_access}}],
+      [map { +{nick => _mention_token($_), name => $_->name} }
+        @{$mentioned->{no_access}}],
   };
 }
 
@@ -725,6 +824,22 @@ sub webservice_bug_render_comment {
     {thetext => $params->{text}, isprivate => $params->{mention_is_private}},
     {bug     => $bug}
   )->{mentions};
+}
+
+# Adds the @token the mention autocomplete inserts for each account (see
+# _mention_tokens) as `mention` to /rest/user/suggest and /rest/user results,
+# when asked for with include_fields.
+sub webservice_user_get {
+  my ($self, $args) = @_;
+  my ($webservice, $params, $user_data, $user_objects)
+    = @$args{qw(webservice params user_data user_objects)};
+
+  return unless filter_wants($params, 'mention', 'extra');
+
+  my $tokens = _mention_tokens($user_objects);
+  foreach my $i (0 .. $#$user_data) {
+    $user_data->[$i]->{mention} = $webservice->type('string', $tokens->[$i]);
+  }
 }
 
 sub _check_requestee {

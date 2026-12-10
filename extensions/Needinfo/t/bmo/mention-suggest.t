@@ -7,9 +7,11 @@
 # defined by the Mozilla Public License, v. 2.0.
 
 # The @mention autocomplete (extensions/Needinfo/web/js/mention-autocomplete.js)
-# asks GET /rest/user/suggest for "@<typed text>". Mentions resolve by nickname
-# only, so that query must return enabled accounts whose nickname starts with
-# the text, and never accounts that merely have a matching login or real name.
+# asks GET /rest/user/suggest for the typed text with include_fields=mention,
+# and inserts the returned token: the nickname, or the login token of an
+# account without one. Saving resolves a login token through the login picked
+# from the autocomplete (_users_for_logins). A "@"-prefixed match still only
+# returns accounts with a matching nickname.
 
 use strict;
 use warnings;
@@ -49,6 +51,14 @@ my $disabled = create_user(
 is($nicked->nick,           "${prefix}nick", 'nicked account has a nickname');
 is($login_only->{nickname}, undef, 'login-only account has no nickname');
 ok(!$disabled->is_enabled, 'disabled account is disabled');
+
+# Without a nickname, so mentioned by login token: one whose token is
+# $nicked's nickname, and a disabled one.
+my $collision = create_user("${prefix}nick\@example.org", '*',
+  realname => 'Mention Collision');
+my $closed = create_user("${prefix}closed\@example.com", '*',
+  realname => 'Mention Closed', disabledtext => 'Account closed.');
+is($collision->{nickname}, undef, 'colliding account has no nickname');
 
 # With a bug_id the autocomplete only offers accounts that can see the bug, as
 # _mentioned_users drops the others on save. The requester and $insider are in
@@ -109,8 +119,8 @@ is($t->tx->res->json->{users}[0]{nick},
 
 is_deeply(
   suggested_logins("${prefix}ni"),
-  [sort $nicked->login, $login_only->login],
-  'without @ the login-only account matches too, which the autocomplete avoids'
+  [sort $nicked->login, $login_only->login, $collision->login],
+  'without @ accounts matching by login match too, as the autocomplete wants'
 );
 
 is_deeply(suggested_logins("\@${prefix}self"),
@@ -131,6 +141,59 @@ is_deeply(
 is_deeply(suggested_logins("\@${prefix}n", bug_id => $secure_bug->id),
   [$insider->login], 'a restricted bug leaves out accounts that cannot see it');
 
+# The token the autocomplete inserts for each account.
+
+sub mentions_for {
+  my ($match) = @_;
+  $t->get_ok('/rest/user/suggest' => $headers => form =>
+      {match => $match, include_fields => 'name,mention'})->status_is(200);
+  return {map { $_->{name} => $_->{mention} } @{$t->tx->res->json->{users}}};
+}
+
+is_deeply(
+  mentions_for("${prefix}ni"),
+  {
+    $nicked->login     => "${prefix}nick",
+    $login_only->login => "${prefix}nick-login",
+    $collision->login  => undef,
+  },
+  'mention: the nickname, else the login token unless a nickname claims it'
+);
+
+$t->get_ok('/rest/user/suggest' => $headers => form => {match => "${prefix}ni"})
+  ->status_is(200);
+ok(!exists $t->tx->res->json->{users}[0]{mention},
+  'mention is only returned when asked for');
+
+# Saving resolves a token no nickname claims through the picked login.
+my $for_logins = \&Bugzilla::Extension::Needinfo::_users_for_logins;
+sub resolved {
+  my $users = $for_logins->(@_);
+  return {map { $_ => $users->{$_}->login } keys %$users};
+}
+
+is_deeply(
+  resolved(["${prefix}nick-login"], [uc $login_only->login]),
+  {"${prefix}nick-login" => $login_only->login},
+  'a picked login resolves its token, case-insensitively'
+);
+is_deeply(resolved(['someone-else'], [$login_only->login]),
+  {}, 'a picked login whose token is not mentioned is ignored');
+is_deeply(resolved(["$prefix-nicked"], [$nicked->login]),
+  {}, 'an account with a nickname is not resolved by its login');
+is_deeply(resolved(["${prefix}closed"], [$closed->login]),
+  {}, 'a disabled account is not resolved');
+is_deeply(
+  resolved(
+    ["${prefix}nick-login"],
+    [$login_only->login, "${prefix}nick+login\@example.org"]
+  ),
+  {},
+  'two picked logins with the same token are ambiguous and dropped'
+);
+
+# Last: a request after this one fails in the test harness (stale controller
+# in remote_ip), unrelated to what is tested.
 $t->get_ok('/rest/user/suggest' => $headers => form =>
     {match => "\@${prefix}n", bug_id => $hidden_bug->id})
   ->status_isnt(200,
