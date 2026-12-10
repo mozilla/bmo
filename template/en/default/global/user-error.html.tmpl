@@ -1416,6 +1416,18 @@
     You cannot set aliases when modifying multiple [% terms.bugs %]
     at once.
 
+  [% ELSIF error == "nickname_invalid" %]
+    [% title = "Invalid Nickname" %]
+    The nickname <em>[% nickname FILTER html %]</em> is not valid.
+    A nickname may use only letters, numbers, <code>.</code>, <code>_</code>,
+    <code>-</code> and <code>|</code>, must not end in <code>.</code>
+    or <code>|</code>, and must be at most 255 characters long.
+
+  [% ELSIF error == "nickname_taken" %]
+    [% title = "Nickname Already In Use" %]
+    The nickname <em>[% nickname FILTER html %]</em> is already used by
+    another account. Please choose a different one.
+
   [% ELSIF error == "need_quip" %]
     [% title = "Quip Required" %]
     [% docslinks = {'administering/quips.md' => 'About quips'} %]

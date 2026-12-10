@@ -4324,8 +4324,11 @@ sub _migrate_nicknames {
   $sth->execute();
   while (my ($user_id) = $sth->fetchrow_array) {
     my $user = Bugzilla::User->new($user_id);
-    $user->set_name($user->name);
-    $user->update();
+    my ($nick) = extract_nicks($user->name);
+
+    # _claim_nickname, not set_nick: a nickname someone else already holds is
+    # skipped rather than throwing nickname_taken and stopping checksetup.
+    $user->_claim_nickname($nick) if $nick;
   }
 }
 

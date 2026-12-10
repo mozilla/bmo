@@ -20,6 +20,7 @@
 
 [%# INTERFACE:
   # realname: string. The user's real name, if any.
+  # nickname: string. The user's nickname, if any.
   # login_change_date: string. The date the email change will be complete. (optional)
   # new_login_name:    string. The user's new Bugzilla login whilst not confirmed. (optional)
   #%]
@@ -42,9 +43,21 @@
       <tr>
         <td>&nbsp;</td>
         <td>
-          Note: You can set nickname by putting <code>[:nickname]</code> in the
-          field. Also note that the value used for your real name will be used
-          on any <a href="https://www.mozilla.org/en-US/security/advisories">advisory credits</a>.
+          Note: the value used for your real name will be used on any
+          <a href="https://www.mozilla.org/en-US/security/advisories">advisory credits</a>.
+        </td>
+      </tr>
+      <tr>
+        <th align="right"><label for="nickname">Your nickname:</label></th>
+        <td>
+          <input size="35" name="nickname" id="nickname" value="[% nickname FILTER html %]"
+                 placeholder="optional" aria-describedby="nickname_help">
+        </td>
+      </tr>
+      <tr>
+        <td>&nbsp;</td>
+        <td id="nickname_help">
+          [% INCLUDE account/nickname_help.html.tmpl %]
         </td>
       </tr>
 

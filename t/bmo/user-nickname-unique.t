@@ -8,6 +8,7 @@
 
 # Bug 2089200: "no nickname" is stored as NULL rather than '', so the
 # database can enforce unique nicknames with a UNIQUE index.
+# Bug 2103680: the nickname is its own field, no longer read from the real name.
 
 use 5.10.1;
 use strict;
@@ -65,12 +66,46 @@ is(stored_nickname($new), undef,
 
 $alice->set_name("Alice [:$nick]");
 $alice->update();
-is(stored_nickname($alice), $nick, 'a nickname is taken from the real name');
+is(stored_nickname($alice), undef,
+  'a [:nick] in the real name no longer sets the nickname');
 
-$bob->set_name("Bob [:$nick]");
-$bob->update();
-is(stored_nickname($bob), undef,
-  'a nickname already in use is not given to a second user');
+$alice->set_nick($nick);
+$alice->update();
+is(stored_nickname($alice), $nick, 'set_nick stores the nickname');
+
+$alice->set_name('Alice Renamed');
+$alice->update();
+is(stored_nickname($alice), $nick, 'changing the real name keeps the nickname');
+
+ok(!eval { $bob->set_nick(uc $nick); 1 },
+  'a nickname already in use, in any case, is refused');
+like($@, qr/already used by another account/,
+  '... with the nickname taken error');
+
+foreach my $bad ('has space', 'trailing.', 'pipe|', '@at', ':colon') {
+  ok(!eval { $bob->set_nick($bad); 1 }, "'$bad' is refused");
+  like($@, qr/is not valid/, '... with the invalid nickname error');
+}
+ok(eval { $bob->set_nick('o.k_n|ck-2'); 1 },
+  'a nickname using every allowed character is accepted')
+  or diag $@;
+$bob->set_nick(undef);
+
+ok(
+  !eval {
+    create_user("nickname-unique-dup-$run\@mozilla.example",
+      '*', nickname => $nick);
+    1;
+  },
+  'create refuses a nickname already in use'
+);
+like($@, qr/already used by another account/,
+  '... with the nickname taken error');
+
+my $created = create_user("nickname-unique-created-$run\@mozilla.example",
+  '*', nickname => "  nickcreated$run  ");
+is(stored_nickname($created), "nickcreated$run",
+  'create stores the trimmed nickname');
 
 ok(
   !eval {
@@ -81,28 +116,27 @@ ok(
   'the database rejects a duplicate nickname'
 );
 
-# A concurrent save can pass _generate_nickname's COUNT(*) check before the
-# other commits. Simulate losing that race: the saves must still succeed,
-# falling back to no nickname instead of dying on the duplicate key.
+# A concurrent save can pass _check_nickname's taken check before the other
+# commits. Simulate losing that race: the saves must still succeed, falling
+# back to no nickname instead of dying on the duplicate key.
+$bob->{nickname} = $nick;
+ok(eval { $bob->update(); 1 }, 'losing the race on update does not die')
+  or diag $@;
+is(stored_nickname($bob), undef, 'the update falls back to NULL');
+is($bob->{nickname}, undef, 'the object matches what was stored');
+
 my $raced;
 {
   no warnings 'redefine';
-  local *Bugzilla::User::_generate_nickname = sub {$nick};
-
-  $bob->set_name("Bob [:$nick]");
-  ok(eval { $bob->update(); 1 }, 'losing the race on update does not die')
-    or diag $@;
-  is(stored_nickname($bob), undef, 'the update falls back to NULL');
-  is($bob->{nickname}, undef, 'the object matches what was stored');
-
+  local *Bugzilla::User::_check_nickname = sub { $_[1] };
   $raced = eval {
     create_user("nickname-unique-raced-$run\@mozilla.example",
-      '*', realname => "Raced [:$nick]");
+      '*', nickname => $nick);
   };
-  ok($raced, 'losing the race on create does not die') or diag $@;
-  is(stored_nickname($raced), undef, 'the create falls back to NULL')
-    if $raced;
 }
+ok($raced, 'losing the race on create does not die') or diag $@;
+is(stored_nickname($raced), undef, 'the create falls back to NULL')
+  if $raced;
 is(stored_nickname($alice), $nick, 'the winner keeps the nickname');
 
 my ($audit) = $dbh->selectrow_array(
@@ -114,7 +148,7 @@ ok($audit, 'nickname changes are still audit logged');
 # Saving a user who already has a nickname takes a different path through
 # _update_nickname than a first assignment, so cover changing and clearing one.
 my $renamed = "nickrenamed$run";
-$alice->set_name("Alice [:$renamed]");
+$alice->set_nick($renamed);
 my $changes = eval { $alice->update() };
 ok($changes, 'changing an existing nickname does not die') or diag $@;
 is(stored_nickname($alice), $renamed, 'the changed nickname is stored');
@@ -124,7 +158,7 @@ is_deeply(
   'the nickname change is reported in the changes hash'
 );
 
-$alice->set_name('Alice');
+$alice->set_nick('');
 $changes = eval { $alice->update() };
 ok($changes, 'clearing an existing nickname does not die') or diag $@;
 is(stored_nickname($alice), undef, 'the cleared nickname is stored as NULL');
@@ -134,7 +168,8 @@ is_deeply(
   'the cleared nickname is reported in the changes hash'
 );
 
-my @cleanup = map { $_->id } grep {defined} $alice, $bob, $new, $raced;
+my @cleanup = map { $_->id } grep {defined} $alice, $bob, $new, $raced,
+  $created;
 $dbh->do(
   'UPDATE profiles SET nickname = NULL WHERE userid IN ('
     . join(',', ('?') x @cleanup) . ')',

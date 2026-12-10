@@ -420,7 +420,25 @@ sub _check_password {
 sub _check_realname { return trim($_[1]) || ''; }
 
 # "No nickname" is NULL, not '', so profiles_nickname_idx can be UNIQUE.
-sub _check_nickname { return trim($_[1]) || undef; }
+sub _check_nickname {
+  my ($invocant, $nick) = @_;
+  $nick = trim($nick);
+  return undef if !defined $nick || $nick eq '';
+
+  # The characters an @mention can match (see _extract_mentions in the
+  # Needinfo extension). It drops a trailing "." or "|", so none may end one.
+  ThrowUserError('nickname_invalid', {nickname => $nick})
+    if $nick !~ /^[\p{IsAlnum}|._-]*[\p{IsAlnum}_-]$/ || length $nick > 255;
+
+  my $id = ref $invocant ? $invocant->id : 0;
+  my ($taken)
+    = Bugzilla->dbh->selectrow_array(
+    'SELECT 1 FROM profiles WHERE nickname = ? AND userid != ?',
+    undef, $nick, $id);
+  ThrowUserError('nickname_taken', {nickname => $nick}) if $taken;
+
+  return $nick;
+}
 
 sub _check_is_enabled {
   my ($invocant, $is_enabled, undef, $params) = @_;
@@ -491,24 +509,13 @@ sub set_login {
   delete $self->{nick};
 }
 
-sub _generate_nickname {
-  my ($name, $login, $id) = @_;
-  my ($nick) = extract_nicks($name);
-  return undef unless $nick;
-  my ($count)
-    = Bugzilla->dbh->selectrow_array(
-    'SELECT COUNT(*) FROM profiles WHERE nickname = ? AND userid != ?',
-    undef, $nick, $id);
-  return $count ? undef : $nick;
-}
-
-# profiles_nickname_idx is UNIQUE, but _generate_nickname's COUNT(*) check can
+# profiles_nickname_idx is UNIQUE, but _check_nickname's taken check can
 # race a concurrent save choosing the same nickname. So nickname is left out of
 # UPDATE_COLUMNS and written here on its own with UPDATE IGNORE: a nickname
-# taken in the meantime is skipped, leaving NULL (no nickname, the same
-# fallback _generate_nickname uses), instead of a duplicate-key error aborting
-# the whole save. Only nickname is written, so that index's conflict is the
-# only error IGNORE can hide. Returns the nickname actually stored.
+# taken in the meantime is skipped, leaving NULL (no nickname), instead of a
+# duplicate-key error aborting the whole save. Only nickname is written, so
+# that index's conflict is the only error IGNORE can hide. Returns the
+# nickname actually stored.
 sub _claim_nickname {
   my ($self, $nick) = @_;
   my $dbh = Bugzilla->dbh;
@@ -553,7 +560,6 @@ sub set_name {
   my ($self, $name) = @_;
   $self->set('realname', $name);
   delete $self->{identity};
-  $self->set('nickname', _generate_nickname($name, $self->login, $self->id));
 }
 
 sub set_nick {
@@ -2816,8 +2822,7 @@ sub create {
   $dbh->bz_start_transaction();
 
   # Inserted as NULL and claimed after the INSERT; see _claim_nickname.
-  my $nickname
-    = _generate_nickname($params->{realname}, $params->{login_name}, 0);
+  my $nickname = $class->_check_nickname($params->{nickname});
   $params->{nickname} = undef;
 
   my $modification_ts = $dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
@@ -3363,10 +3368,10 @@ otherwise.
 
 =item C<nick>
 
-Returns a user "nickname" -- i.e. a shorter, not-necessarily-unique name by
-which to identify the user. Currently the part of the user's email address
-before the at sign (@), but that could change, especially if we implement
-usernames not dependent on email address.
+Returns a user "nickname" -- i.e. a shorter name by which to identify the
+user. This is the nickname the user set on their account, which is unique,
+or else the part of the user's email address before the at sign (@), which
+is not.
 
 =item C<authorizer>
 

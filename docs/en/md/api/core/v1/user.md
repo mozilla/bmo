@@ -29,6 +29,7 @@ POST /rest/user
 |----|----|----|
 | **email** | string | The email address for the new user. |
 | full_name | string | The user's full name. Will be set to empty if not specified. |
+| nickname | string | The user's nickname, shown in place of their email address in some places and used for `@` mentions. Must be unique. No nickname if not specified. |
 | password | string | The password for the new user account, in plain text. It will be stripped of leading and trailing whitespace. If blank or not specified, the new created account will exist in Bugzilla but will not be allowed to log in using DB authentication until a password is set either by the user (through resetting their password) or by the administrator. |
 
 **Response**

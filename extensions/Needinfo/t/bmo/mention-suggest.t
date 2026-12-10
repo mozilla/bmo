@@ -35,14 +35,15 @@ use Test::Mojo;
 my $prefix = 'mnsg' . $$ . time;
 
 my $requester = create_user("$prefix-requester\@example.com",
-  '*', realname => "Mention Requester [:${prefix}self]");
+  '*', realname => "Mention Requester", nickname => "${prefix}self");
 my $nicked = create_user("$prefix-nicked\@example.com", '*',
-  realname => "Mention Nicked [:${prefix}nick]");
+  realname => "Mention Nicked", nickname => "${prefix}nick");
 my $login_only = create_user("${prefix}nick-login\@example.com",
   '*', realname => "${prefix}nick Login Only");
 my $disabled = create_user(
   "$prefix-disabled\@example.com", '*',
-  realname     => "Mention Disabled [:${prefix}nickoff]",
+  realname     => "Mention Disabled",
+  nickname     => "${prefix}nickoff",
   disabledtext => 'Account closed.'
 );
 
@@ -59,7 +60,7 @@ my $dbh = Bugzilla->dbh;
 Bugzilla->set_user(Bugzilla::User->super_user);
 
 my $insider = create_user("$prefix-insider\@example.com",
-  '*', realname => "Mention Insider [:${prefix}nzinside]");
+  '*', realname => "Mention Insider", nickname => "${prefix}nzinside");
 
 sub new_bug {
   my ($desc) = @_;

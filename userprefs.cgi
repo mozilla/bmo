@@ -43,8 +43,9 @@ sub DoAccount {
   my $dbh  = Bugzilla->dbh;
   my $user = Bugzilla->user;
 
-  ($vars->{'realname'})
-    = $dbh->selectrow_array("SELECT realname FROM profiles WHERE userid = ?",
+  ($vars->{'realname'}, $vars->{'nickname'})
+    = $dbh->selectrow_array(
+    "SELECT realname, nickname FROM profiles WHERE userid = ?",
     undef, $user->id);
 
   if ( Bugzilla->params->{'allowemailchange'}
@@ -164,6 +165,7 @@ sub SaveAccount {
   }
 
   $user->set_name($cgi->param('realname'));
+  $user->set_nick($cgi->param('nickname'));
   $user->update({keep_session => 1, keep_tokens => 1});
   $dbh->bz_commit_transaction;
 

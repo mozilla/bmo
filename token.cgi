@@ -441,6 +441,7 @@ sub confirm_create_account {
   my $otheruser = Bugzilla::User->create({
     login_name    => $login_name,
     realname      => scalar $cgi->param('realname'),
+    nickname      => scalar $cgi->param('nickname'),
     cryptpassword => $password
   });
 
@@ -547,6 +548,7 @@ sub verify_auto_account_creation {
     login_name    => $event->{login},
     cryptpassword => '*',
     realname      => $realname,
+    nickname      => scalar Bugzilla->cgi->param('nickname'),
   });
 
   $user->authorizer->auto_verified($user, $event);
