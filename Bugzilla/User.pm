@@ -902,7 +902,7 @@ sub nick {
   my $self = shift;
 
   return "" unless $self->id;
-  return $self->{nickname} if $self->{nickname};
+  return $self->{nickname} if length $self->{nickname};
   return $self->{nick} //= (split(/@/, $self->login, 2))[0];
 }
 

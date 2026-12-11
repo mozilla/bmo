@@ -89,7 +89,13 @@ foreach my $bad ('has space', 'trailing.', 'pipe|', '@at', ':colon') {
 ok(eval { $bob->set_nick('o.k_n|ck-2'); 1 },
   'a nickname using every allowed character is accepted')
   or diag $@;
+
+# "0" is a valid nickname even though Perl treats it as false.
+$bob->set_nick('0');
+$bob->update();
+is(Bugzilla::User->new($bob->id)->nick, '0', 'nick() returns the nickname 0');
 $bob->set_nick(undef);
+$bob->update();
 
 ok(
   !eval {
