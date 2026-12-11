@@ -55,7 +55,7 @@ is([$extract->("~~~\n\@unclosed\n\@more")], [], 'unclosed fence runs to end');
   sub id           { $_[0]{id} }
   sub nick         { $_[0]{nick} }
   sub name         { ucfirst $_[0]{nick} }
-  sub login        { "$_[0]{nick}\@example.com" }
+  sub login        { $_[0]{login} // "$_[0]{nick}\@example.com" }
   sub in_group {
     my ($self, $group) = @_;
     return $self->{editbugs} if $group eq 'editbugs';
@@ -161,6 +161,9 @@ my $mock_ext = mock 'Bugzilla::Extension::Needinfo' => (
     },
   ],
 );
+
+# No logins picked from the autocomplete unless a test sets some.
+Bugzilla->input_params({});
 
 # The bug as it was before the update; it has no groups unless a test adds some.
 my $old_bug = FakeBug->new('');
@@ -671,6 +674,63 @@ $commenter->{editbugs} = 1;
 
   is([$extract->($without->(sprintf($header, 99) . '@alice please look'))],
     ['alice'], 'source bug gone: nothing removed');
+}
+
+# Accounts without a nickname are mentioned by the local part of their login,
+# reduced to the characters a nickname can have.
+my $login_token = \&Bugzilla::Extension::Needinfo::_login_token;
+is($login_token->('carol@example.com'), 'carol', 'login token: the local part');
+is($login_token->('Carol.Smith@example.com'),
+  'Carol.Smith', 'login token: case and dots kept');
+is($login_token->('carol+bmo=x@example.com'),
+  'carol-bmo-x', 'login token: other characters become -');
+is($login_token->('carol.@example.com'),
+  'carol', 'login token: trailing dots dropped');
+is($login_token->('...@example.com'), undef, 'login token: none if empty');
+is([$extract->('hi @' . $login_token->('carol+bmo.@example.com') . '.')],
+  ['carol-bmo'], 'login token: parsed back unchanged');
+
+# Tokens no nickname claims resolve to the logins picked from the
+# autocomplete. Which picked login matches which token is covered by
+# t/bmo/mention-suggest.t; here only the plumbing is.
+{
+  my $carol = FakeUser->new(id => 30, nick => 'carol+bmo');
+  my @logins_args;
+  $mock_ext->override(
+    _users_for_logins => sub {
+      my ($tokens, $logins) = @_;
+      @logins_args = ([@$tokens], [@$logins]);
+      return {map { $_ eq 'carol-bmo' ? ($_ => $carol) : () } @$tokens};
+    },
+  );
+
+  Bugzilla->input_params({mention_logins => 'carol+bmo@example.com'});
+  $bug = FakeBug->new('@alice @Carol-bmo');
+  $process->($bug);
+  is($bug->{cc}, ['alice', 'carol+bmo'],
+    'picked login: an account without a nickname is CCd');
+  is($bug->{needinfo}, ['alice@example.com', 'carol+bmo@example.com'],
+    '... and needinfod');
+  is(\@logins_args, [['carol-bmo'], ['carol+bmo@example.com']],
+    '... looked up only for tokens no nickname claims');
+
+  Bugzilla->input_params({});
+  @logins_args = ();
+  $bug         = FakeBug->new('@carol-bmo');
+  $process->($bug);
+  is($bug->{cc},       [], 'no picked login: the token mentions nobody');
+  is(\@logins_args, [], '... and no login is looked up');
+
+  is(
+    $effects->(
+      {thetext => '@carol-bmo', mention_logins => ['carol+bmo@example.com']},
+      {bug     => FakeBug->new('')}
+    ),
+    [{nick => 'carol-bmo', name => 'Carol+bmo', needinfo => 1}],
+    'warning: lists the token that mentions an account without a nickname'
+  );
+
+  $mock_ext->reset('_users_for_logins');
 }
 
 done_testing;

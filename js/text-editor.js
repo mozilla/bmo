@@ -845,7 +845,12 @@ Bugzilla.CommentEditor = class CommentEditor extends Bugzilla.TextEditor {
     const { bugId } = this;
 
     if (bugId) {
-      return { text, id: bugId, is_private };
+      // Logins picked from the Needinfo extension's mention autocomplete, if any
+      const mention_logins = /** @type {HTMLInputElement | null} */ (
+        form?.elements.namedItem('mention_logins')
+      )?.value;
+
+      return { text, id: bugId, is_private, ...(mention_logins ? { mention_logins } : {}) };
     }
 
     // The initial comment of a new bug

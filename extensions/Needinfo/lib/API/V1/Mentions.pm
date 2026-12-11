@@ -31,6 +31,9 @@ sub setup_routes {
 #   component   component name and
 #   groups      bug group names for the new bug
 #   is_private  whether the comment is private
+#   mention_logins  space-separated logins picked from the @mention
+#               autocomplete, the mention_logins form field (optional; see
+#               Bugzilla::Extension::Needinfo::_users_for_logins)
 # Returns {mentions => [{nick, name, needinfo}], no_access => [{nick, name}]};
 # see Bugzilla::Extension::Needinfo::mention_effects. For a new bug both lists
 # are empty until saving a new bug processes its mentions (bug 2087012).
@@ -58,7 +61,7 @@ sub mentions {
   }
 
   # Single values, so they can't reach the object loaders as conditions.
-  foreach my $name (qw(text id product component)) {
+  foreach my $name (qw(text id product component mention_logins)) {
     next unless ref $params->{$name};
     return $self->user_error('invalid_params',
       {type_error => "$name must be a single value"});
@@ -70,7 +73,11 @@ sub mentions {
       {type_error => 'groups must be a list of group names'});
   }
 
-  my $comment = {thetext => $params->{text}, isprivate => $params->{is_private}};
+  my $comment = {
+    thetext        => $params->{text},
+    isprivate      => $params->{is_private},
+    mention_logins => [split ' ', $params->{mention_logins} // ''],
+  };
 
   # Nothing to look up without an @, the common case while typing.
   return $self->render(json => {mentions => [], no_access => []})
