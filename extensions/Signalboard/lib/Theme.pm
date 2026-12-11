@@ -30,6 +30,7 @@ use constant DB_COLUMNS => qw(
   title
   summary
   measurement_plan
+  bug_count
 );
 
 use constant UPDATE_COLUMNS => ();
@@ -49,6 +50,7 @@ sub slug             { return $_[0]->{slug}; }
 sub title            { return $_[0]->{title}; }
 sub summary          { return $_[0]->{summary}; }
 sub measurement_plan { return $_[0]->{measurement_plan}; }
+sub bug_count        { return $_[0]->{bug_count}; }
 
 sub _check_slug {
   my ($invocant, $slug) = @_;

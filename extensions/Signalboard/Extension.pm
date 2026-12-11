@@ -83,6 +83,10 @@ sub db_schema_abstract_schema {
       title            => {TYPE => 'VARCHAR(255)', NOTNULL => 1},
       summary          => {TYPE => 'MEDIUMTEXT',   NOTNULL => 1, DEFAULT => "''"},
       measurement_plan => {TYPE => 'MEDIUMTEXT',   NOTNULL => 1, DEFAULT => "''"},
+
+      # The number of bugs the theme was uploaded with. Bugs deleted later
+      # leave signalboard_run_bugs, so redaction can't count those rows.
+      bug_count => {TYPE => 'INT3', NOTNULL => 1},
     ],
     INDEXES => [
       signalboard_themes_run_slug_idx =>

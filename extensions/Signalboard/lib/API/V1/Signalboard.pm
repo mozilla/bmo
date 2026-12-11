@@ -23,21 +23,34 @@ use Bugzilla::Extension::Signalboard::Run;
 use Bugzilla::Extension::Signalboard::Stats;
 use Bugzilla::Extension::Signalboard::TrackedComponent;
 use Bugzilla::Product;
-use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params);
+use Bugzilla::API::V1::Util
+  qw(coerce_booleans merge_request_params render_options);
 
 sub setup_routes {
   my ($class, $r) = @_;
   my $to = 'Signalboard::API::V1::Signalboard#';
   my @id = (id => qr/\d+/);
 
-  $r->get('/signalboard/component')->to($to . 'list_components');
-  $r->post('/signalboard/component')->to($to . 'track_component');
-  $r->delete('/signalboard/component/:id' => [@id])
-    ->to($to . 'untrack_component');
-  $r->post('/signalboard/component/:id/run' => [@id])->to($to . 'upload_run');
-  $r->get('/signalboard/component/:id/themes' => [@id])->to($to . 'themes');
-  $r->get('/signalboard/component/:id/bugs'   => [@id])->to($to . 'bugs');
-  $r->get('/signalboard/rank')->to($to . 'rank');
+  my %allow;
+  foreach my $route (
+    [GET    => '/signalboard/component'            => 'list_components'],
+    [POST   => '/signalboard/component'            => 'track_component'],
+    [DELETE => '/signalboard/component/:id'        => 'untrack_component'],
+    [POST   => '/signalboard/component/:id/run'    => 'upload_run'],
+    [GET    => '/signalboard/component/:id/themes' => 'themes'],
+    [GET    => '/signalboard/component/:id/bugs'   => 'bugs'],
+    [GET    => '/signalboard/rank'                 => 'rank'],
+    )
+  {
+    my ($method, $path, $action) = @$route;
+    $r->any([$method] => $path => [@id])->to($to . $action);
+    push @{$allow{$path}}, $method;
+  }
+
+  # CORS preflight, for cross-origin API key, JSON and DELETE requests.
+  $r->options($_ => [@id])
+    ->to(cb => \&render_options, allow => join(', ', @{$allow{$_}}))
+    foreach keys %allow;
 }
 
 # GET /signalboard/component

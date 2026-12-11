@@ -16,6 +16,7 @@ BEGIN {
   $ENV{BUGZILLA_DISABLE_HOSTAGE} = 1;
 }
 
+use List::Util qw(first);
 use Test::More;
 use Test::Mojo;
 
@@ -40,20 +41,25 @@ Bugzilla->set_user($admin);
 my $writer_group = Bugzilla->params->{signalboard_group};
 plan skip_all => 'The signalboard_group param is empty' unless $writer_group;
 
-my ($product) = grep {
-       $_->is_active
-    && @{$_->components} >= 2
-    && @{$_->versions}
-    && $admin->can_enter_product($_)
-} Bugzilla::Product->get_all;
-plan skip_all => 'Need a product with two components' unless $product;
-my ($component, $other_component) = @{$product->components};
-
-# A component left tracked by an interrupted earlier run would make tracking
-# it fail.
-my $stale = Bugzilla::Extension::Signalboard::TrackedComponent->for_component(
-  $component);
-$stale->remove_from_db() if $stale;
+# Never untrack a component here: its tracking and runs may be real data.
+my ($product, $component, $other_component);
+foreach my $candidate (Bugzilla::Product->get_all) {
+  next
+    unless $candidate->is_active
+    && @{$candidate->components} >= 2
+    && @{$candidate->versions}
+    && $admin->can_enter_product($candidate);
+  my $untracked = first {
+    !Bugzilla::Extension::Signalboard::TrackedComponent->for_component($_)
+  } @{$candidate->components};
+  next unless $untracked;
+  ($product, $component) = ($candidate, $untracked);
+  ($other_component)
+    = grep { $_->id != $untracked->id } @{$candidate->components};
+  last;
+}
+plan skip_all => 'Need a product with two components, one untracked'
+  unless $product;
 
 ###############################################################################
 # Fixtures
@@ -79,6 +85,10 @@ sub add_to_group {
 
 my $writer = new_user('writer');
 my $reader = new_user('reader');
+
+# editbugs, the default signalboard_group, matches every login by regexp.
+$dbh->do('DELETE FROM user_group_map WHERE user_id = ? AND grant_type = ?',
+  undef, $reader->id, GRANT_REGEXP);
 add_to_group($writer, Bugzilla::Group->check({name => $writer_group}));
 
 my $secret = Bugzilla::Group->create({
@@ -303,6 +313,31 @@ my ($ranked_sync)
   @{$t->tx->res->json};
 is($ranked_sync->{title}, undef, 'redacted in the theme ranking too');
 make_public($s2_open);
+
+# Deleting a hidden bug doesn't reveal the text that may describe it.
+# Requests leave the usage mode and user set; restore both to change bugs.
+Bugzilla->usage_mode(USAGE_MODE_TEST);
+Bugzilla->set_user($admin);
+my $doomed = new_bug('S2');
+$t->post_ok(
+  $run_url => $auth{writer} => json => {
+    themes => [{slug => 'doomed', title => 'Doomed', bugs => [$s1_open, $doomed]}]
+  }
+)->status_is(200);
+make_private($doomed);
+Bugzilla::Bug->new($doomed)->remove_from_db();
+@created_bugs = grep { $_->id != $doomed } @created_bugs;
+$t->get_ok($themes_url => $auth{reader})
+  ->json_is('/themes/0/slug'     => 'doomed')
+  ->json_is('/themes/0/redacted' => Mojo::JSON->true)
+  ->json_is(
+  '/themes/0/title' => undef,
+  'redacted after a hidden bug is deleted'
+  );
+
+# Back to the first run's themes.
+$t->post_ok($run_url => $auth{writer} => json => $report)->status_is(200);
+$run_id = $t->tx->res->json->{id};
 
 ###############################################################################
 # Bugs, filtered

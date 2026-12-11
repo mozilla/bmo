@@ -106,6 +106,7 @@ sub create_from_report {
       title            => $theme->{title},
       summary          => $theme->{summary},
       measurement_plan => $theme->{measurement_plan},
+      bug_count        => scalar @{$theme->{bugs}},
     });
     $theme_id{$theme->{slug}} = $created->id;
   }

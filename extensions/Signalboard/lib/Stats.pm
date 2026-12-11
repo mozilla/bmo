@@ -80,10 +80,6 @@ sub themes {
   push @{$bugs_of{$_->{theme_id} // ''}}, $_->{bug}
     foreach @{visible_bugs($run, $user)};
 
-  my %total;
-  $total{$_->{theme_id}}++
-    foreach grep { defined $_->{theme_id} } @{$run->bug_rows};
-
   my @themes;
   foreach my $theme (@{$run->themes}) {
     my $bugs = $bugs_of{$theme->id} || next;
@@ -91,7 +87,7 @@ sub themes {
       {
       theme    => $theme,
       bugs     => $bugs,
-      redacted => @$bugs < $total{$theme->id},
+      redacted => @$bugs < $theme->bug_count,
       %{summarize($bugs)}
       };
   }

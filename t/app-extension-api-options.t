@@ -58,6 +58,12 @@ my %allow = (
   '/bug_modal/comment_tags/1'               => 'GET',
   '/bug_modal/new_product/1'                => 'GET',
   '/bug_modal/update_comment_tags/1'        => 'PUT',
+  '/signalboard/component'                  => 'GET, POST',
+  '/signalboard/component/1'                => 'DELETE',
+  '/signalboard/component/1/run'            => 'POST',
+  '/signalboard/component/1/themes'         => 'GET',
+  '/signalboard/component/1/bugs'           => 'GET',
+  '/signalboard/rank'                       => 'GET',
 );
 
 foreach my $path (sort keys %allow) {
