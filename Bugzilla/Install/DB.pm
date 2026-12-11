@@ -773,6 +773,9 @@ sub update_table_definitions {
   # 2016-09-01 dkl@mozilla.com - Bug 1268317
   $dbh->bz_add_column('components', 'triage_owner_id', {TYPE => 'INT3'});
 
+  # The [:nick] backfill runs only when the column is first added: since bug
+  # 2103680 users set nicknames themselves, and a rerun would undo clearing one.
+  my $backfill_nicknames = !$dbh->bz_column_info('profiles', 'nickname');
   $dbh->bz_add_column('profiles', 'nickname',
     {TYPE => 'varchar(255)', NOTNULL => 1, DEFAULT => "''"});
   $dbh->bz_add_index('profiles', 'profiles_nickname_idx', [qw(nickname)]);
@@ -783,7 +786,7 @@ sub update_table_definitions {
   # Bug 2089200 - dkl@mozilla.com - must run before _migrate_nicknames(),
   # which saves users through Bugzilla::User and so writes NULL nicknames.
   _make_nicknames_unique();
-  _migrate_nicknames();
+  _migrate_nicknames() if $backfill_nicknames;
 
   # Bug 1354589 - dkl@mozilla.com
   _populate_oauth2_scopes();
@@ -4324,8 +4327,11 @@ sub _migrate_nicknames {
   $sth->execute();
   while (my ($user_id) = $sth->fetchrow_array) {
     my $user = Bugzilla::User->new($user_id);
-    $user->set_name($user->name);
-    $user->update();
+    my ($nick) = extract_nicks($user->name);
+
+    # _claim_nickname, not set_nick: a nickname someone else already holds is
+    # skipped rather than throwing nickname_taken and stopping checksetup.
+    $user->_claim_nickname($nick) if $nick;
   }
 }
 

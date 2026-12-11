@@ -420,7 +420,25 @@ sub _check_password {
 sub _check_realname { return trim($_[1]) || ''; }
 
 # "No nickname" is NULL, not '', so profiles_nickname_idx can be UNIQUE.
-sub _check_nickname { return trim($_[1]) || undef; }
+sub _check_nickname {
+  my ($invocant, $nick) = @_;
+  $nick = trim($nick);
+  return undef if !defined $nick || $nick eq '';
+
+  # The characters an @mention can match (see _extract_mentions in the
+  # Needinfo extension). It drops a trailing "." or "|", so none may end one.
+  ThrowUserError('nickname_invalid', {nickname => $nick})
+    if $nick !~ /^[\p{IsAlnum}|._-]*[\p{IsAlnum}_-]$/ || length $nick > 255;
+
+  my $id = ref $invocant ? $invocant->id : 0;
+  my ($taken)
+    = Bugzilla->dbh->selectrow_array(
+    'SELECT 1 FROM profiles WHERE nickname = ? AND userid != ?',
+    undef, $nick, $id);
+  ThrowUserError('nickname_taken', {nickname => $nick}) if $taken;
+
+  return $nick;
+}
 
 sub _check_is_enabled {
   my ($invocant, $is_enabled, undef, $params) = @_;
@@ -491,24 +509,13 @@ sub set_login {
   delete $self->{nick};
 }
 
-sub _generate_nickname {
-  my ($name, $login, $id) = @_;
-  my ($nick) = extract_nicks($name);
-  return undef unless $nick;
-  my ($count)
-    = Bugzilla->dbh->selectrow_array(
-    'SELECT COUNT(*) FROM profiles WHERE nickname = ? AND userid != ?',
-    undef, $nick, $id);
-  return $count ? undef : $nick;
-}
-
-# profiles_nickname_idx is UNIQUE, but _generate_nickname's COUNT(*) check can
+# profiles_nickname_idx is UNIQUE, but _check_nickname's taken check can
 # race a concurrent save choosing the same nickname. So nickname is left out of
 # UPDATE_COLUMNS and written here on its own with UPDATE IGNORE: a nickname
-# taken in the meantime is skipped, leaving NULL (no nickname, the same
-# fallback _generate_nickname uses), instead of a duplicate-key error aborting
-# the whole save. Only nickname is written, so that index's conflict is the
-# only error IGNORE can hide. Returns the nickname actually stored.
+# taken in the meantime is skipped, leaving NULL (no nickname), instead of a
+# duplicate-key error aborting the whole save. Only nickname is written, so
+# that index's conflict is the only error IGNORE can hide. Returns the
+# nickname actually stored.
 sub _claim_nickname {
   my ($self, $nick) = @_;
   my $dbh = Bugzilla->dbh;
@@ -553,7 +560,6 @@ sub set_name {
   my ($self, $name) = @_;
   $self->set('realname', $name);
   delete $self->{identity};
-  $self->set('nickname', _generate_nickname($name, $self->login, $self->id));
 }
 
 sub set_nick {
@@ -896,7 +902,7 @@ sub nick {
   my $self = shift;
 
   return "" unless $self->id;
-  return $self->{nickname} if $self->{nickname};
+  return $self->{nickname} if length $self->{nickname};
   return $self->{nick} //= (split(/@/, $self->login, 2))[0];
 }
 
@@ -2213,8 +2219,8 @@ sub can_bless {
 
 sub match {
 
-  # Generates a list of users whose login name (email address) or real name
-  # matches a substring or wildcard.
+  # Generates a list of users whose login name (email address), real name
+  # or nickname matches a substring or wildcard.
   # This is also called if matches are disabled (for error checking), but
   # in this case only the exact match code will end up running.
 
@@ -2249,7 +2255,8 @@ sub match {
     $query
       .= "WHERE ("
       . $dbh->sql_istrcmp('login_name', '?', "LIKE") . " OR "
-      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . ") ";
+      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . " OR "
+      . $dbh->sql_istrcmp('nickname',   '?', "LIKE") . ") ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
         .= "AND isbless = 0 "
@@ -2261,7 +2268,7 @@ sub match {
 
     # Execute the query, retrieve the results, and make them into
     # User objects.
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr, $wildstr));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   else {    # try an exact match
@@ -2286,7 +2293,8 @@ sub match {
     $query
       .= " WHERE ("
       . $dbh->sql_iposition('?', 'login_name') . " > 0" . " OR "
-      . $dbh->sql_iposition('?', 'realname')
+      . $dbh->sql_iposition('?', 'realname') . " > 0" . " OR "
+      . $dbh->sql_iposition('?', 'nickname')
       . " > 0) ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
@@ -2296,7 +2304,7 @@ sub match {
     }
     $query .= " AND is_enabled = 1 "  if $exclude_disabled;
     $query .= $dbh->sql_limit($limit) if $limit;
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str, $str));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   return \@users;
@@ -2816,8 +2824,7 @@ sub create {
   $dbh->bz_start_transaction();
 
   # Inserted as NULL and claimed after the INSERT; see _claim_nickname.
-  my $nickname
-    = _generate_nickname($params->{realname}, $params->{login_name}, 0);
+  my $nickname = $class->_check_nickname($params->{nickname});
   $params->{nickname} = undef;
 
   my $modification_ts = $dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
@@ -3363,10 +3370,10 @@ otherwise.
 
 =item C<nick>
 
-Returns a user "nickname" -- i.e. a shorter, not-necessarily-unique name by
-which to identify the user. Currently the part of the user's email address
-before the at sign (@), but that could change, especially if we implement
-usernames not dependent on email address.
+Returns a user "nickname" -- i.e. a shorter name by which to identify the
+user. This is the nickname the user set on their account, which is unique,
+or else the part of the user's email address before the at sign (@), which
+is not.
 
 =item C<authorizer>
 

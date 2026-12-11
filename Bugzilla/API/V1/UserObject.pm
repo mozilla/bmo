@@ -115,6 +115,7 @@ sub create {
   my $new_user = Bugzilla::User->create({
     login_name    => $email,
     realname      => trim($params->{full_name}),
+    nickname      => trim($params->{nickname}),
     cryptpassword => trim($params->{password}) || '*',
   });
 
