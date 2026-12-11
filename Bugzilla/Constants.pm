@@ -907,7 +907,7 @@ sub SHOW_BUG_MODAL_CSP {
 # this allowlist along with the per-controller exemption in Glue.pm.
 sub CSP_ENFORCE_CGI {
   return {
-    # e.g. enter_bug_cgi => 1,  (only once verified clean)
+    # Add a script only once every page it serves is verified clean.
 
     # Bug 2097381: account and login pages
     index_cgi          => 1,
@@ -916,6 +916,20 @@ sub CSP_ENFORCE_CGI {
     reset_password_cgi => 1,
     token_cgi          => 1,
     editwhines_cgi     => 1,
+
+    # Bug 2097380: admin pages
+    admin_cgi               => 1,
+    editclassifications_cgi => 1,
+    editcomponents_cgi      => 1,
+    editgroups_cgi          => 1,
+    editkeywords_cgi        => 1,
+    editmilestones_cgi      => 1,
+    editproducts_cgi        => 1,
+    editsettings_cgi        => 1,
+    editvalues_cgi          => 1,
+    editversions_cgi        => 1,
+    sanitycheck_cgi         => 1,
+    view_job_queue_cgi      => 1,
   };
 }
 
