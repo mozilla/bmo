@@ -133,6 +133,13 @@ ok(wait_for_js($sel, q{return window.__mention.params?.match === 'Sel'}),
 # runs through the same helper as the control, so a hidden list means the
 # text was ignored, not that the helper failed.
 check_offered('a mention in plain text', 'text @sel', undef, 1);
+
+# A login can be typed to narrow the search, though only tokens are inserted.
+foreach my $login ('sel+two', 'sel@example.org') {
+  check_offered("a login prefix like $login", "Hi \@$login", undef, 1);
+  is($driver->execute_script('return window.__mention.params.match'),
+    $login, "the lookup for $login is the typed login");
+}
 check_offered('an email address',        'me@sel');
 check_offered('a quoted line',           "> quoted\n> \@sel");
 check_offered('an inline code span',     '`@sel`', 5);

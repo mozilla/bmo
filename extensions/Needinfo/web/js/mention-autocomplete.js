@@ -43,12 +43,22 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   /** Maximum number of suggestions shown. */
   static MAX_RESULTS = 8;
 
+  /** A character of a mention query: one of the token's, or `+`, which logins can contain. */
+  static QUERY_CHAR = String.raw`[\p{Alphabetic}\p{Nd}|._+-]`;
+
   /**
    * The `@mention` being typed right before the caret. Mirrors `_extract_mentions`: the `@` must
    * not follow a word character, `@`, `.`, `/` or `-`, so email addresses and paths don't trigger
-   * it, and the token uses the same character set.
+   * it. The query is made of `QUERY_CHAR`s with at most one inner `@`, so a login can be typed to
+   * narrow the search. Picking a suggestion still inserts a token.
    */
-  static TRIGGER = /(?<![\p{Alphabetic}\p{M}\p{Nd}\p{Pc}@./-])@([\p{Alphabetic}\p{Nd}|._-]*)$/u;
+  static TRIGGER = new RegExp(
+    String.raw`(?<![\p{Alphabetic}\p{M}\p{Nd}\p{Pc}@./-])@((?:${this.QUERY_CHAR}+@)?${this.QUERY_CHAR}*)$`,
+    'u',
+  );
+
+  /** Text after the caret that continues the query, meaning the caret is in the middle of it. */
+  static QUERY_CONTINUES = new RegExp(String.raw`^(?:${this.QUERY_CHAR}|@)`, 'u');
 
   /**
    * A fenced code block, mirroring the one `_extract_mentions` removes: it closes on a line
@@ -171,7 +181,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     const match = value.slice(0, selectionStart).match(MentionAutocomplete.TRIGGER);
 
     // Don't complete in the middle of a word
-    if (!match || /^[\p{Alphabetic}\p{Nd}|._-]/u.test(value.slice(selectionStart))) {
+    if (!match || MentionAutocomplete.QUERY_CONTINUES.test(value.slice(selectionStart))) {
       return null;
     }
 
