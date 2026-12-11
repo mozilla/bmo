@@ -75,7 +75,10 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     this.timer = 0;
     /** @type {number} Incremented to discard responses to outdated requests. */
     this.requestId = 0;
-    /** @type {Map<string, Promise<any[]>>} Suggestions by lowercased query. */
+    /**
+     * @type {Map<string, Promise<any[]>>} Suggestions by query, case kept: `/rest/user/suggest`
+     * only matches real names for a query starting with a capital letter.
+     */
     this.cache = new Map();
     /** @type {HTMLUListElement | null} Created on first use, as `<body>` may not exist yet. */
     this.$list = null;
@@ -113,6 +116,26 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     });
 
     window.addEventListener('resize', () => this.close());
+
+    // Keep the picked logins with BugModal's saved comment draft, see `saveBugComment`
+    document.addEventListener('BugModal:DraftSaving', (event) => {
+      const { form } = /** @type {HTMLTextAreaElement} */ (event.target);
+      const logins = form && this.pickedLogins.get(form);
+
+      if (logins?.size) {
+        /** @type {CustomEvent} */ (event).detail.extras.mentionLogins = [...logins];
+      }
+    });
+
+    document.addEventListener('BugModal:DraftRestored', (event) => {
+      const { mentionLogins } = /** @type {CustomEvent} */ (event).detail.extras;
+
+      if (Array.isArray(mentionLogins)) {
+        mentionLogins.forEach(([mention, name]) =>
+          this.rememberLogin(/** @type {HTMLTextAreaElement} */ (event.target), { name, mention }),
+        );
+      }
+    });
   }
 
   /**
@@ -285,9 +308,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
    * Accounts.
    */
   fetch(query) {
-    const key = query.toLowerCase();
-
-    if (!this.cache.has(key)) {
+    if (!this.cache.has(query)) {
       // Set by the `global/header-start` hook. Accounts that can't see the bug are left out, as
       // `_mentioned_users` drops them on save
       const bugId = BUGZILLA.mention_autocomplete?.bug_id;
@@ -301,15 +322,15 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
           users.filter(({ name, mention }) => mention && name !== BUGZILLA.user.login),
         )
         .catch(() => {
-          this.cache.delete(key);
+          this.cache.delete(query);
 
           return [];
         });
 
-      this.cache.set(key, request);
+      this.cache.set(query, request);
     }
 
-    return /** @type {Promise<any[]>} */ (this.cache.get(key));
+    return /** @type {Promise<any[]>} */ (this.cache.get(query));
   }
 
   /**
@@ -356,7 +377,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     this.$list ??= this.createList();
     this.suggestions = users.slice(0, MentionAutocomplete.MAX_RESULTS);
     this.$list.innerHTML = this.suggestions
-      .map(({ mention, real_name, gravatar }, index) => {
+      .map(({ name, mention, real_name, gravatar }, index) => {
         const image = gravatar
           ? `<img itemprop="image" alt="" src="${gravatar.htmlEncode()}">`
           : '';
@@ -366,7 +387,9 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
           `aria-selected="false" data-index="${index}">` +
           `<div itemscope itemtype="http://schema.org/Person">${image} ` +
           `<span itemprop="name">${(real_name || mention).htmlEncode()}</span> ` +
-          `<span class="minor" itemprop="alternateName">@${mention.htmlEncode()}</span></div></li>`
+          `<span class="minor" itemprop="alternateName">@${mention.htmlEncode()}</span> ` +
+          // Accounts without a nickname can share a name and token, but not a login
+          `<span class="minor" itemprop="email">${name.htmlEncode()}</span></div></li>`
         );
       })
       .join('');

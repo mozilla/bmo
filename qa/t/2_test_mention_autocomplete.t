@@ -79,6 +79,14 @@ ok(wait_for_js($sel, q{return window.__mention.params?.match === 'sel'}),
   'the lookup is for the typed text');
 is(wait_for_js($sel, OFFERED_JS),
   OFFERED, 'only other accounts the server gives a mention token are offered');
+is(
+  $driver->execute_script(
+    q{return [...document.querySelectorAll('#mention-autocomplete [itemprop="email"]')]
+      .map(($e) => $e.textContent).join(',')}
+  ),
+  'one@example.com,sel+two@example.com',
+  'each suggestion shows its login, as accounts can share a name and token'
+);
 
 my $params = $driver->execute_script('return window.__mention.params');
 is($params->{bug_id}, $bug_id,
@@ -99,6 +107,27 @@ is(
   'sel+two@example.com',
   'the picked login is kept in the hidden mention_logins field'
 );
+
+# Reloading restores BugModal's saved draft, picked logins included.
+go_to_bug($sel, $bug_id);
+is($sel->get_value('comment'), 'Hi @sel-two ', 'the draft comment is restored');
+is(
+  $driver->execute_script(
+    q{return document.getElementById('comment').form.elements.mention_logins?.value}
+  ),
+  'sel+two@example.com',
+  'the picked login is restored with the draft'
+);
+$driver->execute_script(STUB_SUGGEST_JS);
+
+# /rest/user/suggest only matches real names for a capitalized query, so a
+# cached lowercase lookup must not answer it.
+$driver->execute_script(SET_COMMENT_JS, 'Hi @sel');
+ok(wait_for_js($sel, q{return window.__mention.params?.match === 'sel'}),
+  'a lowercase query is looked up');
+$driver->execute_script(SET_COMMENT_JS, 'Hi @Sel');
+ok(wait_for_js($sel, q{return window.__mention.params?.match === 'Sel'}),
+  'the same query capitalized is looked up again');
 
 # Mentions that _extract_mentions ignores get no suggestions either. Each case
 # runs through the same helper as the control, so a hidden list means the
