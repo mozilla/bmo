@@ -2219,8 +2219,8 @@ sub can_bless {
 
 sub match {
 
-  # Generates a list of users whose login name (email address) or real name
-  # matches a substring or wildcard.
+  # Generates a list of users whose login name (email address), real name
+  # or nickname matches a substring or wildcard.
   # This is also called if matches are disabled (for error checking), but
   # in this case only the exact match code will end up running.
 
@@ -2255,7 +2255,8 @@ sub match {
     $query
       .= "WHERE ("
       . $dbh->sql_istrcmp('login_name', '?', "LIKE") . " OR "
-      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . ") ";
+      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . " OR "
+      . $dbh->sql_istrcmp('nickname',   '?', "LIKE") . ") ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
         .= "AND isbless = 0 "
@@ -2267,7 +2268,7 @@ sub match {
 
     # Execute the query, retrieve the results, and make them into
     # User objects.
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr, $wildstr));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   else {    # try an exact match
@@ -2292,7 +2293,8 @@ sub match {
     $query
       .= " WHERE ("
       . $dbh->sql_iposition('?', 'login_name') . " > 0" . " OR "
-      . $dbh->sql_iposition('?', 'realname')
+      . $dbh->sql_iposition('?', 'realname') . " > 0" . " OR "
+      . $dbh->sql_iposition('?', 'nickname')
       . " > 0) ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
@@ -2302,7 +2304,7 @@ sub match {
     }
     $query .= " AND is_enabled = 1 "  if $exclude_disabled;
     $query .= $dbh->sql_limit($limit) if $limit;
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str, $str));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   return \@users;

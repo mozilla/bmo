@@ -77,6 +77,11 @@ $alice->set_name('Alice Renamed');
 $alice->update();
 is(stored_nickname($alice), $nick, 'changing the real name keeps the nickname');
 
+foreach my $search ($nick, "$nick*") {
+  my @ids = map { $_->id } @{Bugzilla::User::match($search)};
+  is_deeply(\@ids, [$alice->id], "match('$search') finds the user by nickname");
+}
+
 ok(!eval { $bob->set_nick(uc $nick); 1 },
   'a nickname already in use, in any case, is refused');
 like($@, qr/already used by another account/,
@@ -107,6 +112,9 @@ ok(
 );
 like($@, qr/already used by another account/,
   '... with the nickname taken error');
+
+# create's transaction is left open: Bugzilla::Error skips rollback in eval.
+$dbh->bz_rollback_transaction() if $dbh->bz_in_transaction();
 
 my $created = create_user("nickname-unique-created-$run\@mozilla.example",
   '*', nickname => "  nickcreated$run  ");
