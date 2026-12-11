@@ -871,12 +871,8 @@ sub _generate_bugmail {
   # For tracking/diagnostic purposes, add our hostname
   $email->header_set('X-Generated-By' => hostname());
 
-  if (scalar(@parts) == 1) {
-    $email->content_type_set($parts[0]->content_type);
-  }
-  else {
-    $email->content_type_set('multipart/alternative');
-  }
+  # parts_set copies type and charset from a single part on its own
+  $email->content_type_set('multipart/alternative') if @parts > 1;
   $email->parts_set(\@parts);
 
   # BMO: allow modification of the email given the enqueued variables
