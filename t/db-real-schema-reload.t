@@ -35,6 +35,7 @@ $schema->set_column('bugs', 'cf_schema_reload', {TYPE => 'MEDIUMTEXT'});
 $dbh->do('UPDATE bz_schema SET schema_data = ?',
   undef, $schema->serialize_abstract);
 Bugzilla->memcached->clear({key => 'bz_schema'});
+Bugzilla->memcached->clear({key => 'bz_schema_digest'});
 
 is($dbh->bz_column_info('bugs', 'cf_schema_reload'),
   undef, 'the stored schema is checked only once per request');

@@ -25,6 +25,8 @@ use Bugzilla::Error;
 use Bugzilla::DB::Schema;
 use Bugzilla::Version;
 
+use Digest::MD5;
+use Encode qw(encode_utf8);
 use List::Util qw(max);
 use Scalar::Util qw(refaddr weaken);
 use Time::HiRes ();
@@ -1510,38 +1512,49 @@ sub _bz_init_schema_storage {
 
 =cut
 
-# Handles outlive requests, so re-read the stored schema once per request (the
+# Handles outlive requests, so check the stored schema once per request (the
 # request cache is cleared before each one) to see changes checksetup.pl made
-# in another process, and re-parse it only when it differs.
+# in another process. The check reads only a small digest from memcached; the
+# full row is fetched and re-parsed only when the digest differs.
 sub _bz_real_schema {
   my ($self)  = @_;
+  my $schema  = $self->{private_real_schema};
   my $checked = Bugzilla->request_cache->{bz_real_schema_checked} //= {};
-  return $self->{private_real_schema}
-    if $self->{private_real_schema} && $checked->{refaddr $self};
+  return $schema if $schema && $checked->{refaddr $self};
+  $checked->{refaddr $self} = 1;
 
-  my $bz_schema;
-  unless ($bz_schema = Bugzilla->memcached->get({key => 'bz_schema'})) {
-    $bz_schema
-      = $self->selectrow_arrayref("SELECT schema_data, version FROM bz_schema");
-    Bugzilla->memcached->set({key => 'bz_schema', value => $bz_schema});
+  my $row;
+  my $digest = Bugzilla->memcached->get({key => 'bz_schema_digest'});
+  if (!defined $digest) {
+    $row    = $self->_bz_stored_schema_row;
+    $digest = _bz_schema_digest(@$row);
+    Bugzilla->memcached->set({key => 'bz_schema_digest', value => $digest});
+  }
+  return $schema if $schema && $digest eq $self->{private_real_schema_digest};
+
+  $row //= $self->_bz_stored_schema_row;
+  $self->{private_real_schema} = $self->_bz_schema->deserialize_abstract(@$row);
+  $self->{private_real_schema_digest} = _bz_schema_digest(@$row);
+
+  return $self->{private_real_schema};
+}
+
+sub _bz_stored_schema_row {
+  my ($self) = @_;
+  my $row;
+  unless ($row = Bugzilla->memcached->get({key => 'bz_schema'})) {
+    $row = $self->selectrow_arrayref("SELECT schema_data, version FROM bz_schema");
+    Bugzilla->memcached->set({key => 'bz_schema', value => $row});
   }
 
   (die "_bz_real_schema tried to read the bz_schema table but it's empty!")
-    if !$bz_schema;
-  $checked->{refaddr $self} = 1;
+    if !$row;
+  return $row;
+}
 
-  my ($data, $version) = @$bz_schema;
-  my $stored = $self->{private_real_schema_stored};
-  return $self->{private_real_schema}
-    if $self->{private_real_schema}
-    && $stored->[0] eq $data
-    && $stored->[1] eq $version;
-
-  $self->{private_real_schema}
-    = $self->_bz_schema->deserialize_abstract($data, $version);
-  $self->{private_real_schema_stored} = [$data, $version];
-
-  return $self->{private_real_schema};
+sub _bz_schema_digest {
+  my ($data, $version) = @_;
+  return Digest::MD5->new->add($version, "\n", encode_utf8($data))->hexdigest;
 }
 
 =item C<_bz_store_real_schema()>
@@ -1584,9 +1597,11 @@ sub _bz_store_real_schema {
   $sth->bind_param(1, $store_me, $self->BLOB_TYPE);
   $sth->bind_param(2, $schema_version);
   $sth->execute();
-  $self->{private_real_schema_stored} = [$store_me, $schema_version];
+  $self->{private_real_schema_digest}
+    = _bz_schema_digest($store_me, $schema_version);
 
   Bugzilla->memcached->clear({key => 'bz_schema'});
+  Bugzilla->memcached->clear({key => 'bz_schema_digest'});
 }
 
 # For bz_populate_enum_tables
