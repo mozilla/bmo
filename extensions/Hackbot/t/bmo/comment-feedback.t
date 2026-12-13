@@ -247,7 +247,20 @@ is(Bugzilla::Comment->new($secure_comment->id)->hackbot_feedback,
 is(Bugzilla::Comment->new($private->id)->hackbot_feedback,
   undef, 'no controls on a private comment');
 
-# Each submission calls Hackbot, so one user can only send so many.
+# Each submission calls Hackbot, so one user can only send so many. A
+# hackbot_feedback entry in rate_limit_rules is used only if it is two
+# positive whole numbers.
+
+my $is_rate_limit = \&Bugzilla::Extension::Hackbot::Feedback::_is_rate_limit;
+ok($is_rate_limit->([30, 60]),     'a rate of 30 a minute is used');
+ok($is_rate_limit->(['30', '60']), 'numbers given as strings are used');
+ok(!$is_rate_limit->([0,    60]),    'a zero count is not');
+ok(!$is_rate_limit->(['30', '1m']),  'a value with a unit is not');
+ok(!$is_rate_limit->([30]),          'a single value is not');
+ok(!$is_rate_limit->([undef, 60]),   'a missing value is not');
+ok(!$is_rate_limit->([[30], 60]),    'a nested list is not');
+ok(!$is_rate_limit->({count => 30}), 'an object is not');
+ok(!$is_rate_limit->(undef),         'no entry is not');
 
 SKIP: {
   skip 'memcached is not available', 5 unless Bugzilla->memcached->{memcached};
