@@ -342,7 +342,10 @@
     [%~ END ~%]
   </div>
 
-  [% IF Param('use_comment_reactions') AND user.setting('ui_show_comment_reactions') == 'on' %]
+  [% show_comment_reactions = 1 %]
+  [% Hook.process('comment_footer', 'bug_modal/activity_stream.html.tmpl') %]
+  [% IF Param('use_comment_reactions') AND user.setting('ui_show_comment_reactions') == 'on'
+      AND show_comment_reactions %]
     [% INCLUDE bug_modal/comment_reactions.html.tmpl %]
   [% END %]
 [% END %]

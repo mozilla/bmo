@@ -16,13 +16,15 @@ use parent qw(Bugzilla::Extension);
 use Bugzilla;
 use Bugzilla::Extension::Hackbot::BugRuns;
 use Bugzilla::Extension::Hackbot::Constants;
+use Bugzilla::Extension::Hackbot::Feedback;
 use Bugzilla::Extension::Hackbot::Metadata qw(parse_front_matter);
 use Bugzilla::User;
 
 our $VERSION = '1';
 
 BEGIN {
-  *Bugzilla::Comment::hackbot = \&_comment_hackbot;
+  *Bugzilla::Comment::hackbot          = \&_comment_hackbot;
+  *Bugzilla::Comment::hackbot_feedback = \&_comment_hackbot_feedback;
 }
 
 # The ID of the account named by the hackbot_user param, or 0 when it is unset
@@ -59,6 +61,11 @@ sub _comment_hackbot {
   return $metadata;
 }
 
+sub _comment_hackbot_feedback {
+  my ($comment) = @_;
+  return Bugzilla::Extension::Hackbot::Feedback->for_comment($comment);
+}
+
 sub comment_body_full {
   my ($self, $args) = @_;
   my (undef, $body) = _parse_comment($args->{comment});
@@ -79,6 +86,13 @@ sub template_before_process {
   my $vars = $args->{vars};
 
   return unless $file =~ m{bug_modal/(?:header|edit)\.html\.tmpl$};
+
+  # The feedback controls' script, for anyone who may be shown them.
+  $vars->{hackbot_feedback} = 1
+    if Bugzilla::Extension::Hackbot::Feedback->enabled
+    && Bugzilla->user->id
+    && _hackbot_user_id();
+
   return unless Bugzilla::Extension::Hackbot::BugRuns->enabled;
   return unless Bugzilla->user->in_group(HACKBOT_GROUP);
 

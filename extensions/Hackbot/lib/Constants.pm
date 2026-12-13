@@ -22,7 +22,26 @@ our @EXPORT = qw(
   HACKBOT_ERROR_CACHE_SECONDS
   HACKBOT_RUN_STATUSES
   HACKBOT_RUN_ID_REGEX
+  HACKBOT_FEEDBACK_RATINGS
+  HACKBOT_FEEDBACK_MAX_TEXT
+  HACKBOT_FEEDBACK_CLOSED_FOR
+  HACKBOT_FEEDBACK_RATE_LIMIT
 );
+
+# How much feedback one user may send, as [count, seconds]. Each submission is a
+# call to Hackbot, so this always applies; a hackbot_feedback entry in the
+# rate_limit_rules param replaces it.
+use constant HACKBOT_FEEDBACK_RATE_LIMIT => [30, 60];
+
+# The ratings a reader can give a Hackbot comment.
+use constant HACKBOT_FEEDBACK_RATINGS =>
+  {map { $_ => 1 } qw(helpful not_helpful)};
+
+# The longest free-text feedback accepted, in characters.
+use constant HACKBOT_FEEDBACK_MAX_TEXT => 2000;
+
+# Like comment reactions, a bug closed this long ago no longer takes feedback.
+use constant HACKBOT_FEEDBACK_CLOSED_FOR => {months => 3};
 
 # Only members of this group see Hackbot runs, on the bug page or via the API.
 use constant HACKBOT_GROUP => 'editbugs';

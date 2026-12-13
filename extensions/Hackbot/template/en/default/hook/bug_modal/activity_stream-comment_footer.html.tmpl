@@ -1,0 +1,57 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[%# Nothing is stored in Bugzilla, so the controls always start unpressed.
+  # Comments sit inside the bug's edit form, so the panel is no form of its own
+  # (a nested form is dropped by the browser) and its fields have no names
+  # (they would be sent with the bug's changes). %]
+[% feedback = comment.hackbot_feedback %]
+[% RETURN UNLESS feedback %]
+[% panel_id = "cfb-panel-" _ comment.count %]
+
+<div id="cfb-[% comment.count FILTER none %]" class="hackbot-feedback"
+     data-comment-id="[% comment.id FILTER none %]"
+     [% IF comment.collapsed +%] style="display:none"[% END %]>
+  <div class="hackbot-feedback-ratings" role="group" aria-label="Rate this Hackbot comment">
+    <button type="button" class="hackbot-feedback-rating secondary small" data-rating="helpful"
+            aria-pressed="false" aria-controls="[% panel_id FILTER html %]">
+      <span class="icon" aria-hidden="true"></span>
+      Helpful
+    </button>
+    <button type="button" class="hackbot-feedback-rating secondary small" data-rating="not_helpful"
+            aria-pressed="false" aria-controls="[% panel_id FILTER html %]">
+      <span class="icon" aria-hidden="true"></span>
+      Not helpful
+    </button>
+    <span class="hackbot-feedback-status" role="status"></span>
+  </div>
+  <div id="[% panel_id FILTER html %]" class="hackbot-feedback-panel" role="group" hidden
+       aria-label="Feedback for the Hackbot team">
+    [% IF feedback.categories.size %]
+      <fieldset class="hackbot-feedback-categories" hidden>
+        <legend>What went wrong?</legend>
+        [% FOREACH category IN feedback.categories %]
+          <label>
+            <input type="checkbox" value="[% category.id FILTER html %]">
+            [% category.label FILTER html %]
+          </label>
+        [% END %]
+      </fieldset>
+    [% END %]
+    <input type="text" class="hackbot-feedback-text" maxlength="[% feedback.max_text FILTER html %]"
+           aria-label="Details (optional)">
+    <p class="hackbot-feedback-note">Sent to the Hackbot team, not posted on the [% terms.bug %].</p>
+    <div class="hackbot-feedback-actions">
+      <button type="button" class="hackbot-feedback-submit primary small">Submit</button>
+      <button type="button" class="hackbot-feedback-close secondary small">Close</button>
+    </div>
+  </div>
+</div>
+
+[%# Hide the standard comment reactions %]
+[% show_comment_reactions = 0 %]

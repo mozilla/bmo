@@ -10,6 +10,109 @@
   display: none;
 }
 
+.hackbot-feedback {
+  padding: 0 12px 12px;
+  background-color: var(--primary-text-background-color);
+  font-size: var(--font-size-small);
+}
+
+.hackbot-feedback-ratings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.hackbot-feedback-rating {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.hackbot-feedback-rating .icon::before {
+  font-family: var(--icon-font-family);
+  font-size: var(--icon-size-small);
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  content: '\e8dc'; /* thumb_up */
+}
+
+.hackbot-feedback-rating[data-rating="not_helpful"] .icon::before {
+  content: '\e8db'; /* thumb_down */
+}
+
+.hackbot-feedback-rating[aria-pressed="true"] {
+  border-color: var(--focused-control-border-color);
+  background-color: var(--selected-control-background-color);
+}
+
+.hackbot-feedback-rating[aria-pressed="true"] .icon::before {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+}
+
+.hackbot-feedback[aria-busy="true"] button {
+  cursor: progress;
+}
+
+.hackbot-feedback-status {
+  color: var(--secondary-text-color);
+}
+
+.hackbot-feedback-status.error {
+  color: var(--error-message-foreground-color);
+}
+
+.hackbot-feedback-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  border: 1px solid var(--primary-region-border-color);
+  border-radius: 8px;
+  padding: 12px;
+  max-width: 640px;
+  background-color: var(--primary-region-background-color);
+}
+
+.hackbot-feedback-panel[hidden],
+.hackbot-feedback-categories[hidden] {
+  display: none;
+}
+
+.hackbot-feedback-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.hackbot-feedback-categories legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.hackbot-feedback-categories label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.hackbot-feedback-panel input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.hackbot-feedback-note {
+  margin: 0;
+  color: var(--secondary-text-color);
+}
+
+.hackbot-feedback-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .hackbot-meta {
   display: flex;
   overflow: hidden;
