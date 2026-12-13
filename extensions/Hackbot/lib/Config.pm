@@ -82,15 +82,15 @@ sub check_feedback_categories {
     my %seen;
     foreach my $category (@$categories) {
       return "Each category for '$agent' needs an id and a label."
-        unless ref $category eq 'HASH'
-        && defined $category->{id}
-        && !ref $category->{id}
-        && defined $category->{label}
-        && !ref $category->{label}
-        && $category->{label} =~ /\S/;
+        if ref $category ne 'HASH'
+        || !defined $category->{id}
+        || ref $category->{id}
+        || !defined $category->{label}
+        || ref $category->{label}
+        || $category->{label} !~ /\S/;
       return "The category id '$category->{id}' for '$agent' may only use"
         . ' lowercase letters, digits and hyphens.'
-        unless $category->{id} =~ /\A[a-z0-9-]{1,32}\z/;
+        if $category->{id} !~ /\A[[:lower:][:digit:]-]{1,32}\z/a;
       return "The category id '$category->{id}' appears twice for '$agent'."
         if $seen{$category->{id}}++;
     }

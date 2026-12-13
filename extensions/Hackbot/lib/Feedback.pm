@@ -121,6 +121,17 @@ sub _invalid {
   return (undef, 'invalid_parameter', {name => $name, err => $err});
 }
 
+# Whether $limit is a usable [count, seconds] rate: two positive integers.
+sub _is_rate_limit {
+  my ($limit) = @_;
+  return 0 if ref $limit ne 'ARRAY' || @$limit < 2;
+  foreach my $value (@$limit[0, 1]) {
+    return 0 if !defined $value || ref $value || $value !~ /\A\d+\z/a;
+    return 0 if $value < 1;
+  }
+  return 1;
+}
+
 # Whether $user has sent more feedback than the rate allows. Counts this
 # request, and fails open when memcached is unreachable.
 sub rate_limited {
@@ -129,10 +140,7 @@ sub rate_limited {
     JSON::MaybeXS->new->decode(Bugzilla->params->{rate_limit_rules} // '{}');
   };
   my $limit = ref $rules eq 'HASH' ? $rules->{hackbot_feedback} : undef;
-  $limit = HACKBOT_FEEDBACK_RATE_LIMIT
-    unless ref $limit eq 'ARRAY'
-    && @$limit >= 2
-    && !grep { !defined $_ || ref $_ || !/\A[1-9][0-9]*\z/ } @$limit[0, 1];
+  $limit = HACKBOT_FEEDBACK_RATE_LIMIT if !_is_rate_limit($limit);
   return Bugzilla->memcached->should_rate_limit(
     'hackbot_feedback:' . $user->id, @$limit);
 }
