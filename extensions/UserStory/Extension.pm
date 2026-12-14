@@ -80,7 +80,7 @@ sub bug_update_before_logging {
   $changes->{cf_user_story} = ['', $diff];
 }
 
-# stop inline-history from displaying changes to the user story
+# stop the bug activity stream from displaying changes to the user story
 sub inline_history_activity {
   my ($self, $args) = @_;
   foreach my $activity (@{$args->{activity}}) {

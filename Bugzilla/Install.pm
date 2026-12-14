@@ -316,6 +316,9 @@ sub update_settings {
 
   # 2026-11-29 -- Bug 2099092
   remove_setting('api_key_only');
+
+  # 2026-12-09 -- Bug 2103512
+  remove_setting('inline_history');
 }
 
 sub update_system_groups {

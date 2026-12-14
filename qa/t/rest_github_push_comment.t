@@ -11,6 +11,7 @@ use 5.10.1;
 use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
+use Bugzilla::Config qw(SetParam write_params);
 
 use Mojo::JSON qw(encode_json false);
 use QA::Util qw(get_config generate_payload_signature);
@@ -484,8 +485,9 @@ sub create_test_bug {
   return $t->tx->res->json->{id};
 }
 
-sub push_titles {
-  my ($bug_id, @titles) = @_;
+# Push one commit per title to master, leaving the response status unchecked.
+sub post_push {
+  my (@titles) = @_;
   my $payload = {
     ref        => 'refs/heads/master',
     repository => {
@@ -506,14 +508,25 @@ sub push_titles {
       'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
       'X-GitHub-Event'      => 'push'
       } => json => $payload
-  )->status_is(200)->json_has("/bugs/$bug_id/id");
+  );
+}
 
-  my $comment_id = $t->tx->res->json->{bugs}->{$bug_id}->{id};
-  my $expected   = join "\n\n",
-    map {"Authored by https://github.com/foobar\n"
-      . "https://github.com/mozilla-bteam/bmo/commit/$_\n[master] $titles[$_]"}
+# Push one commit per title to master and return the expected comment text
+# for each commit, in order.
+sub push_commits {
+  my (@titles) = @_;
+  post_push(@titles)->status_is(200);
+  return map {"Authored by https://github.com/foobar\n"
+      ."https://github.com/mozilla-bteam/bmo/commit/$_\n[master] $titles[$_]"}
     0 .. $#titles;
-  return ($comment_id, $expected);
+}
+
+sub push_titles {
+  my ($bug_id, @titles) = @_;
+  my @texts = push_commits(@titles);
+  $t->json_has("/bugs/$bug_id/id");
+  my $comment_id = $t->tx->res->json->{bugs}->{$bug_id}->{id};
+  return ($comment_id, join "\n\n", @texts);
 }
 
 sub check_bug {
@@ -557,5 +570,55 @@ my ($word_comment_id, $word_expected)
   = push_titles($word_bug_id, "Bug $word_bug_id - Revert button styling fix");
 check_bug($word_bug_id, $word_comment_id, $word_expected . $comment_trailer,
   'RESOLVED');
+
+# A single push whose commits reference different bugs (e.g. a landed PR
+# stack) must comment on and close every bug.
+my @stack_bug_ids
+  = map { create_test_bug("Test GitHub Push Commenting (stack $_)") } 1 .. 2;
+my @stack_texts = push_commits(map {"Bug $_ - Stacked change"} @stack_bug_ids);
+my $stack_bugs  = $t->tx->res->json->{bugs};
+foreach my $i (0 .. $#stack_bug_ids) {
+  my $stack_bug_id = $stack_bug_ids[$i];
+  check_bug($stack_bug_id, $stack_bugs->{$stack_bug_id}->{id},
+    $stack_texts[$i] . $comment_trailer, 'RESOLVED');
+}
+
+# A push is all-or-nothing: if any bug fails to update, no bug in the push is
+# changed, so a GitHub redelivery cannot duplicate comments. Bugs are updated
+# in id order, so the first bug is changed before the second one fails.
+# The app reads params from the database on every request.
+my $noresolve = Bugzilla->params->{noresolveonopenblockers} // 0;
+END {
+  if (defined $noresolve) {
+    SetParam('noresolveonopenblockers', $noresolve);
+    write_params();
+  }
+}
+SetParam('noresolveonopenblockers', 1);
+write_params();
+
+my $rollback_ok_id = create_test_bug('Test GitHub Push Commenting (rollback)');
+my $open_blocker_id
+  = create_test_bug('Test GitHub Push Commenting (open blocker)');
+my $rollback_blocked_id
+  = create_test_bug('Test GitHub Push Commenting (blocked)');
+$t->put_ok($url
+    . "rest/bug/$rollback_blocked_id" => {'X-Bugzilla-API-Key' => $api_key} =>
+    json => {depends_on => {add => [$open_blocker_id]}})->status_is(200);
+
+post_push(map {"Bug $_ - Stacked change"} $rollback_ok_id, $rollback_blocked_id)
+  ->status_is(400)->json_like('/message' => qr/unresolved/);
+
+foreach my $rollback_bug_id ($rollback_ok_id, $rollback_blocked_id) {
+  $t->get_ok($url
+      . "rest/bug/$rollback_bug_id/comment" =>
+      {'X-Bugzilla-API-Key' => $api_key})->status_is(200)
+    ->json_has("/bugs/$rollback_bug_id/comments/0")
+    ->json_hasnt("/bugs/$rollback_bug_id/comments/1");
+  $t->get_ok($url
+      . "rest/bug/$rollback_bug_id?include_fields=id,status" =>
+      {'X-Bugzilla-API-Key' => $api_key})->status_is(200)
+    ->json_is('/bugs/0/status', 'CONFIRMED');
+}
 
 done_testing();

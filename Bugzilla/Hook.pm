@@ -1636,8 +1636,8 @@ use it like a hashref if you want.
 
 The name of the template file being processed. This is relative to the
 main template directory for the language (i.e. for
-F<template/en/default/bug/show.html.tmpl>, this variable will contain
-C<bug/show.html.tmpl>).
+F<template/en/default/bug/process/header.html.tmpl>, this variable will contain
+C<bug/process/header.html.tmpl>).
 
 =item C<context>
 
