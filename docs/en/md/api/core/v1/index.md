@@ -14,4 +14,5 @@
 - [Groups](group.md)
 - [Products](product.md)
 - [Users](user.md)
+- [User Activity](user-activity.md)
 - [Reminders](reminders.md)
