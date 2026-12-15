@@ -58,6 +58,7 @@ my %allow = (
   '/bug_modal/comment_tags/1'               => 'GET',
   '/bug_modal/new_product/1'                => 'GET',
   '/bug_modal/update_comment_tags/1'        => 'PUT',
+  '/bmo/user_activity'                      => 'GET',
 );
 
 foreach my $path (sort keys %allow) {

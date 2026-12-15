@@ -63,6 +63,7 @@ maintained.
   - [Groups](api/core/v1/group.md)
   - [Products](api/core/v1/product.md)
   - [Users](api/core/v1/user.md)
+  - [User Activity](api/core/v1/user-activity.md)
   - [Reminders](api/core/v1/reminders.md)
 - [Webhooks API v1](extensions/Webhooks/api/v1/index.md)
   - [Webhooks](extensions/Webhooks/api/v1/webhooks.md)
