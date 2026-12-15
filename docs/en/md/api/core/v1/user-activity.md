@@ -28,7 +28,8 @@ GET /rest/bmo/user_activity?who=user@example.com&who=other@example.com&from=2026
 | **from** | datetime | Only return activity on or after this time. |
 | to       | datetime | Only return activity on or before this time. Defaults to now. |
 
-Datetimes without a timezone are interpreted as UTC.
+Datetimes without a timezone are interpreted as UTC. The period between `from`
+and `to` cannot be longer than 365 days.
 
 Only activity on bugs, comments, attachments and fields that you can see is
 returned.
@@ -109,3 +110,5 @@ Besides bug fields, `field_name` can be:
 - 50 (Missing Parameter) You did not pass the `who` or `from` parameter.
 - 51 (Bad Login Name) You passed a login name in `who` that does not exist.
 - 56 (Illegal Date) You passed a `from` or `to` that is not a valid datetime.
+- 59 (Date Range Too Large) The period between `from` and `to` is longer than
+  365 days.

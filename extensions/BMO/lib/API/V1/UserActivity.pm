@@ -19,12 +19,15 @@ use Bugzilla::User;
 use Date::Parse qw(str2time);
 use DateTime;
 
+use constant MAX_RANGE_DAYS => 365;
+
 sub setup_routes {
   my ($class, $r) = @_;
   my $routes
     = $r->under('/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
   $routes->get('/bmo/user_activity')
     ->to('BMO::API::V1::UserActivity#user_activity');
+  $routes->options('/bmo/user_activity')->to('V1::Bug#options', allow => 'GET');
 }
 
 sub user_activity {
@@ -40,13 +43,18 @@ sub user_activity {
     {function => 'bmo/user_activity', param => 'from'});
   $from = _datetime_param($from);
   my $to   = _datetime_param($self->param('to'),   time());
+  ThrowUserError('date_range_too_large', {max_days => MAX_RANGE_DAYS})
+    if $to->epoch - $from->epoch > MAX_RANGE_DAYS * 86400;
 
   @who = map { Bugzilla::User->check({name => $_})->login } @who;
 
   Bugzilla->switch_to_shadow_db();
 
-  my $activity = Bugzilla::Extension::BMO::Reports::UserActivity::activity(
-    {who => \@who, from => $from, to => $to});
+  my $activity = Bugzilla::Extension::BMO::Reports::UserActivity::activity({
+    who  => \@who,
+    from => $from->strftime('%Y-%m-%d %H:%M:%S'),
+    to   => $to->strftime('%Y-%m-%d %H:%M:%S'),
+  });
 
   my $api = 'Bugzilla::API::V1::Bug';
   my @operations;
@@ -81,8 +89,7 @@ sub _datetime_param {
     $epoch = str2time($value, 'UTC');
     ThrowUserError('illegal_date', {date => $value}) if !defined $epoch;
   }
-  return DateTime->from_epoch(epoch => int($epoch))
-    ->strftime('%Y-%m-%d %H:%M:%S');
+  return DateTime->from_epoch(epoch => int($epoch));
 }
 
 1;

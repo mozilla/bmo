@@ -159,4 +159,13 @@ $t->status_is(404)->json_is('/code' => 51);
 activity($editbugs_key, who => $editbugs_login, from => 'not a date');
 $t->status_is(400)->json_is('/code' => 56);
 
+activity($editbugs_key,
+  who  => $editbugs_login,
+  from => '2000-01-01T00:00:00Z',
+  to   => '2001-01-01T00:00:00Z');
+$t->status_is(400)->json_is('/code' => 59);
+
+$t->options_ok($url . 'rest/bmo/user_activity')->status_is(200)
+  ->header_is('Access-Control-Allow-Methods' => 'GET');
+
 done_testing();

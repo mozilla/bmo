@@ -69,11 +69,12 @@ sub report {
     }
 
     my $activity = activity({
-      who   => \@who,
-      from  => _user_day_to_utc($from),
-      to    => _user_day_to_utc($to, 1),
-      group => $input->{'group'},
-      debug => $input->{'debug'},
+      who                     => \@who,
+      from                    => _user_day_to_utc($from),
+      to                      => _user_day_to_utc($to, 1),
+      group                   => $input->{'group'},
+      debug                   => $input->{'debug'},
+      with_attachment_details => 1,
     });
 
     $vars->{'incomplete_data'} = $activity->{incomplete_data};
@@ -98,19 +99,23 @@ sub _user_day_to_utc {
   $date->add(days => 1) if $end_of_day;
 
   # On some daylight saving changes midnight does not exist, and the day
-  # starts at the first valid hour.
+  # starts at the first valid hour. A time zone can skip a whole day, which
+  # then starts with the next one.
   my $dt;
-  foreach my $hour (0 .. 23) {
-    $dt = eval {
-      DateTime->new(
-        year      => $date->year,
-        month     => $date->month,
-        day       => $date->day,
-        hour      => $hour,
-        time_zone => Bugzilla->user->timezone,
-      );
-    };
-    last if $dt;
+  while (!$dt) {
+    foreach my $hour (0 .. 23) {
+      $dt = eval {
+        DateTime->new(
+          year      => $date->year,
+          month     => $date->month,
+          day       => $date->day,
+          hour      => $hour,
+          time_zone => Bugzilla->user->timezone,
+        );
+      };
+      last if $dt;
+    }
+    $date->add(days => 1) if !$dt;
   }
 
   $dt->set_time_zone('UTC');
@@ -121,6 +126,7 @@ sub _user_day_to_utc {
 # Activity by the given logins between two UTC datetimes, both inclusive,
 # filtered by what the current user can see.
 # Grouped into operations by bug when group is 'bug', otherwise by request.
+# Changes carry attachment objects only when with_attachment_details is true.
 sub activity {
   my ($args) = @_;
   my $dbh = Bugzilla->dbh;
@@ -343,6 +349,20 @@ sub activity {
     }
   }
 
+  my %comments = map { $_->id => $_ }
+    @{Bugzilla::Comment->new_from_list([grep {$_} map { $_->[7] } @$list])};
+  if (%comments) {
+    my $ids = join(',', keys %comments);
+    my $counts = $dbh->selectall_arrayref(
+      "SELECT c.comment_id,
+              (SELECT COUNT(*) FROM longdescs p
+                WHERE p.bug_id = c.bug_id AND p.comment_id < c.comment_id)
+         FROM longdescs c
+        WHERE c.comment_id IN ($ids)"
+    );
+    $comments{$_->[0]}{count} = $_->[1] foreach @$counts;
+  }
+
   my @operations;
   my $operation       = {};
   my $changes         = [];
@@ -419,11 +439,11 @@ sub activity {
       $change{'when'}      = $when;
 
       if ($comment_id) {
-        $change{'comment'} = Bugzilla::Comment->new($comment_id);
+        $change{'comment'} = $comments{$comment_id};
         next if $change{'comment'}->count == 0;
       }
 
-      if ($attachid) {
+      if ($attachid && $args->{with_attachment_details}) {
         $change{'attach'} = Bugzilla::Attachment->new($attachid);
       }
 

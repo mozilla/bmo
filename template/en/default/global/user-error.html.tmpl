@@ -495,6 +495,10 @@
     The custom field '[% name FILTER html %]' cannot be deleted because
     at least one [% terms.bug %] has a non empty value for this field.
 
+  [% ELSIF error == "date_range_too_large" %]
+    [% title = "Date Range Too Large" %]
+    The date range must not be longer than [% max_days FILTER html %] days.
+
   [% ELSIF error == "db_search_timeout" %]
     [% title = "Request Timed Out" %]
     Sorry, it's taking too long to get the information you asked for. Please
