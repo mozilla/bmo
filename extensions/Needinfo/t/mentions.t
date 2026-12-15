@@ -690,8 +690,8 @@ is($login_token->('...@example.com'), undef, 'login token: none if empty');
 is([$extract->('hi @' . $login_token->('carol+bmo.@example.com') . '.')],
   ['carol-bmo'], 'login token: parsed back unchanged');
 
-# Tokens no nickname claims resolve to the logins picked from the
-# autocomplete. Which picked login matches which token is covered by
+# Tokens resolve to the logins picked from the autocomplete first, then to
+# nicknames. Which picked login matches which token is covered by
 # t/bmo/mention-suggest.t; here only the plumbing is.
 {
   my $carol = FakeUser->new(id => 30, nick => 'carol+bmo');
@@ -711,8 +711,12 @@ is([$extract->('hi @' . $login_token->('carol+bmo.@example.com') . '.')],
     'picked login: an account without a nickname is CCd');
   is($bug->{needinfo}, ['alice@example.com', 'carol+bmo@example.com'],
     '... and needinfod');
-  is(\@logins_args, [['carol-bmo'], ['carol+bmo@example.com']],
-    '... looked up only for tokens no nickname claims');
+  is(
+    \@logins_args,
+    [['alice', 'carol-bmo'], ['carol+bmo@example.com']],
+    '... picked logins looked up for every token'
+  );
+  is(\@looked_up, ['alice'], '... nicknames only for the tokens left');
 
   Bugzilla->input_params({});
   @logins_args = ();
@@ -729,6 +733,18 @@ is([$extract->('hi @' . $login_token->('carol+bmo.@example.com') . '.')],
     [{nick => 'carol-bmo', name => 'Carol+bmo', needinfo => 1}],
     'warning: lists the token that mentions an account without a nickname'
   );
+
+  # Someone claimed the picked account's token as a nickname after the pick.
+  my $alice_org
+    = FakeUser->new(id => 31, nick => 'alice', login => 'alice@example.org');
+  $mock_ext->override(_users_for_logins => sub { {alice => $alice_org} });
+  Bugzilla->input_params({mention_logins => 'alice@example.org'});
+  @looked_up = ();
+  $bug       = FakeBug->new('@alice');
+  $process->($bug);
+  is($bug->{needinfo}, ['alice@example.org'],
+    'picked login: wins over a nickname with the same token');
+  is(\@looked_up, [], '... which is not looked up');
 
   $mock_ext->reset('_users_for_logins');
 }

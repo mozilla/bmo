@@ -179,6 +179,11 @@ is_deeply(
 );
 is_deeply(resolved(['someone-else'], [$login_only->login]),
   {}, 'a picked login whose token is not mentioned is ignored');
+is_deeply(
+  resolved(["${prefix}nick"], [$collision->login]),
+  {"${prefix}nick" => $collision->login},
+  'a picked login resolves its token even if a nickname claims it'
+);
 is_deeply(resolved(["$prefix-nicked"], [$nicked->login]),
   {}, 'an account with a nickname is not resolved by its login');
 is_deeply(resolved(["${prefix}closed"], [$closed->login]),

@@ -328,9 +328,12 @@ sub _process_needinfo_params {
 # appearance. Mentions inside quoted lines (> ...) and code are ignored, as
 # are email addresses (the @ must not follow a word character).
 #
-# The @mention autocomplete mirrors these rules in
-# extensions/Needinfo/web/js/mention-autocomplete.js (TRIGGER,
-# FENCED_BLOCK and isIgnored). Keep both in sync when changing either.
+# The @mention autocomplete (extensions/Needinfo/web/js/mention-autocomplete.js)
+# mirrors where a mention can start (the lookbehind in TRIGGER) and what is
+# ignored (FENCED_BLOCK and isIgnored). Keep both in sync when changing either.
+# TRIGGER's query is a superset of a mention, also accepting "+" and one inner
+# "@" so a login can be typed to search; the token it inserts must match
+# MENTION_TOKEN_RE so this parses it back.
 sub _extract_mentions {
   my ($text) = @_;
   return () unless defined $text;
@@ -368,15 +371,15 @@ sub _users_for_mentions {
   return @{Bugzilla::User->new_from_list(\@ids)};
 }
 
-# Resolves the lowercased @tokens in $tokens that no nickname claims to the
-# accounts the commenter picked from the @mention autocomplete: $logins, from
-# the mention_logins form field. The comment text stays the source of truth: a
-# picked login only counts while its token (see _login_token) is still in the
-# text, so deleting a mention undoes it and the field can't add anyone the
-# comment doesn't visibly mention. Only enabled accounts without a nickname
-# are resolved, as the autocomplete inserts the nickname of the others. Two
-# picked logins with the same token are ambiguous and both dropped. Returns a
-# {lowercased token => user} hash.
+# Resolves the lowercased @tokens in $tokens to the accounts the commenter
+# picked from the @mention autocomplete: $logins, from the mention_logins form
+# field. These take precedence over nicknames, see _sort_mentioned_users. The
+# comment text stays the source of truth: a picked login only counts while its
+# token (see _login_token) is still in the text, so deleting a mention undoes it
+# and the field can't add anyone the comment doesn't visibly mention. Only
+# enabled accounts without a nickname are resolved, as the autocomplete inserts
+# the nickname of the others. Two picked logins with the same token are
+# ambiguous and both dropped. Returns a {lowercased token => user} hash.
 sub _users_for_logins {
   my ($tokens, $logins) = @_;
   my %wanted = map { $_ => 1 } @$tokens;
@@ -417,7 +420,7 @@ sub _mention_token {
 # The @token the autocomplete inserts for each of $users, or undef for one
 # that can't be mentioned: a nickname _extract_mentions wouldn't parse back,
 # or the login token of an account without a nickname when an enabled
-# account's nickname is the same, as nicknames are resolved first.
+# account's nickname is the same, as readers would take it for the nickname.
 sub _mention_tokens {
   my ($users) = @_;
   my @tokens = map { _mention_token($_) } @$users;
@@ -531,10 +534,11 @@ sub _sort_mentioned_users {
   return \%sorted unless $user->in_group('editbugs', $product_id);
   my $strict_isolation = Bugzilla->params->{strict_isolation};
 
-  my %mentioned = map { lc $_->nick => $_ } _users_for_mentions(@nicks);
+  # A picked login wins over a nickname with the same token: it names the
+  # account the commenter chose, even if someone claimed that nickname since.
+  my %mentioned = @logins ? %{_users_for_logins(\@nicks, \@logins)} : ();
   if (my @unresolved = grep { !$mentioned{$_} } @nicks) {
-    %mentioned = (%mentioned, %{_users_for_logins(\@unresolved, \@logins)})
-      if @logins;
+    $mentioned{lc $_->nick} = $_ foreach _users_for_mentions(@unresolved);
   }
 
   foreach my $nick (grep { $mentioned{$_} } @nicks) {
