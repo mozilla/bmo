@@ -1,0 +1,23 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[%
+   title = "Signalboard"
+   desc = "Settings for grouping the $terms.bugs of tracked components into themes"
+%]
+
+[%
+   param_descs = {
+     signalboard_group =>
+       "Members of this group can track components and upload runs of themes. "
+       _ "Leave this empty to allow nobody to.",
+     signalboard_severity_weights =>
+       "A JSON object giving the weight of an open $terms.bug at each severity, "
+       _ "such as {\"S1\":4,\"S2\":3}. Severities not listed, and closed $terms.bugs, weigh 0.",
+   }
+%]

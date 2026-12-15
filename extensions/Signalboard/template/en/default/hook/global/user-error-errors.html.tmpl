@@ -1,0 +1,39 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[% IF error == "signalboard_bug_not_eligible" %]
+  [% title = "$terms.Bug Not Allowed In Signalboard" %]
+  [% terms.Bug %] [%+ bug_id FILTER html %] is not a public [% terms.bug %] in
+  the [% component.name FILTER html %] component of
+  [%+ component.product.name FILTER html %]. Signalboard only stores public
+  [%+ terms.bugs %] of the tracked component.
+
+[% ELSIF error == "signalboard_component_already_tracked" %]
+  [% title = "Component Already Tracked" %]
+  The [% component.name FILTER html %] component of
+  [%+ component.product.name FILTER html %] is already tracked by Signalboard.
+
+[% ELSIF error == "signalboard_component_not_tracked" %]
+  [% title = "Component Not Tracked" %]
+  There is no Signalboard tracked component with the id [% id FILTER html %].
+
+[% ELSIF error == "signalboard_report_invalid" %]
+  [% title = "Invalid Signalboard Report" %]
+  The Signalboard report is invalid: [% reason FILTER html %].
+
+[% ELSIF error == "signalboard_theme_slug_invalid" %]
+  [% title = "Invalid Theme Slug" %]
+  The theme slug '[% slug FILTER html %]' is invalid. A slug is at most 64
+  lowercase letters, digits and single hyphens, such as
+  <em>sync-failures</em>.
+
+[% ELSIF error == "signalboard_theme_title_invalid" %]
+  [% title = "Invalid Theme Title" %]
+  Every theme needs a title of at most [% max FILTER html %] characters.
+
+[% END %]
