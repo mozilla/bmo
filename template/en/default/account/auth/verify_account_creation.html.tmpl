@@ -23,6 +23,11 @@
     <p>
       Real Name <input type="text" name="realname" id="realname" value="[% realname FILTER html %]">
     </p>
+    <p>
+      <label for="nickname">Nickname</label>
+      <input type="text" name="nickname" id="nickname" aria-describedby="nickname_help">
+      <br><small id="nickname_help">[% INCLUDE account/nickname_help.html.tmpl %]</small>
+    </p>
     <input type="hidden" name="t" value="[% token FILTER html %]">
     <input type="hidden" name="a" value="verify_auto_account_creation">
     <input type="submit" name="verify" value="Verify">

@@ -222,6 +222,7 @@ elsif ($action eq 'new') {
     login_name    => scalar $cgi->param('login'),
     cryptpassword => $password,
     realname      => scalar $cgi->param('name'),
+    nickname      => scalar $cgi->param('nickname'),
     disabledtext  => scalar $cgi->param('disabledtext'),
     disable_mail  => scalar $cgi->param('disable_mail'),
     extern_id     => scalar $cgi->param('extern_id'),
@@ -286,6 +287,7 @@ elsif ($action eq 'update') {
 
   if ($editusers || $disableusers) {
     $otherUser->set_name($cgi->param('name'));
+    $otherUser->set_nick($cgi->param('nickname'));
     $otherUser->set_disabledtext($cgi->param('disabledtext'));
     $otherUser->set_disable_mail($cgi->param('disable_mail'));
     $otherUser->set_bounce_count(0) if $cgi->param('reset_bounce');

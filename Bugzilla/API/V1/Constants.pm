@@ -191,6 +191,8 @@ use constant WS_ERROR_CODE => {
   invalid_user_group          => 504,
   user_access_by_id_denied    => 505,
   user_access_by_match_denied => 505,
+  nickname_invalid            => 506,
+  nickname_taken              => 507,
 
   # Attachment errors are 600-700.
   file_too_large       => 600,

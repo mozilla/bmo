@@ -65,11 +65,11 @@ END { set_mentions_enabled($mentions_enabled) if defined $mentions_enabled }
 my $admin = Bugzilla::User->check({id => 1});
 Bugzilla->set_user($admin);
 
-# The nickname comes from the [:nick] in the real name. Reused on a rerun.
+# Reused on a rerun.
 sub mention_user {
   my ($nick) = @_;
   my $user = create_user("$nick\@needinfo-mentions.test",
-    '*', realname => "Needinfo Mention [:$nick]");
+    '*', realname => "Needinfo Mention", nickname => $nick);
   is($user->nick, $nick, "fixture $nick has the nickname");
   return $user;
 }
