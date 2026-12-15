@@ -31,14 +31,16 @@ sub part {
 my $header
   = "From: bugzilla\@example.com\nTo: user\@example.com\nSubject: test\n\n";
 
+my $text = "caf\N{LATIN SMALL LETTER E WITH ACUTE}";
+
 subtest 'single text part' => sub {
   my $email = Email::MIME->new($header);
-  set_email_parts($email, [part('text/plain', "caf\x{e9}")]);
+  set_email_parts($email, [part('text/plain', $text)]);
 
   like $email->header('Content-Type'), qr{^text/plain; charset="?UTF-8"?$},
     'content type is text/plain with UTF-8 charset';
-  is scalar($email->subparts), 0,           'not wrapped in a multipart';
-  is $email->body_str,         "caf\x{e9}", 'body decodes as UTF-8';
+  is scalar($email->subparts), 0,     'not wrapped in a multipart';
+  is $email->body_str,         $text, 'body decodes as UTF-8';
 };
 
 subtest 'text and html parts' => sub {
