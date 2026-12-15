@@ -234,11 +234,21 @@ $(function() {
      */
     const bugCommentCacheKey = `bug-modal-saved-comment-${BUGZILLA.bug_id ?? 0}`;
 
-    function saveBugComment(text) {
+    /**
+     * Save the comment in progress. Other scripts can keep their own state with the draft: they get a
+     * `BugModal:DraftSaving` event on the comment box to add it to `detail.extras` under their own key,
+     * and the restored `extras` in a `BugModal:DraftRestored` event before the restored text's `input`.
+     * @param {HTMLTextAreaElement} commentBox Comment `<textarea>`.
+     */
+    function saveBugComment(commentBox) {
+        const { value: text } = commentBox;
         if (text.length < 1) return clearSavedBugComment();
         if (text.length >  65535) return;
+        const extras = {};
+        commentBox.dispatchEvent(new CustomEvent('BugModal:DraftSaving', { bubbles: true, detail: { extras } }));
         let value = {
             text: text,
+            extras,
             savedAt: Date.now()
         };
         Bugzilla.Storage.set(bugCommentCacheKey, JSON.stringify(value));
@@ -274,8 +284,13 @@ $(function() {
         let value = Bugzilla.Storage.get(bugCommentCacheKey);
         if (value){
             let commentBox = document.querySelector("textarea#comment");
-            if (commentBox.value === '')
+            if (commentBox.value === '') {
               commentBox.value = value['text'];
+              commentBox.dispatchEvent(new CustomEvent('BugModal:DraftRestored', {
+                bubbles: true,
+                detail: { extras: value['extras'] ?? {} },
+              }));
+            }
             // Resize the textarea and enable the Preview button
             commentBox.dispatchEvent(new InputEvent('input'));
         }
@@ -1630,7 +1645,7 @@ $(function() {
     // Save comments in progress
     $('#comment', '#changeform')
         .on('input', function(event) {
-            saveBugComment(event.target.value);
+            saveBugComment(event.target);
         });
 
     const { bug_id: bugId } = BUGZILLA;
