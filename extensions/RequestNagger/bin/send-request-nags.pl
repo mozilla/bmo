@@ -275,13 +275,7 @@ sub _send_email {
 
   my $email = Email::MIME->new($header);
   $email->header_set('X-Generated-By' => hostname());
-  if (scalar(@parts) == 1) {
-    $email->content_type_set($parts[0]->content_type);
-  }
-  else {
-    $email->content_type_set('multipart/alternative');
-  }
-  $email->parts_set(\@parts);
+  set_email_parts($email, \@parts);
   if ($encrypt) {
     $email->header_set('X-Bugzilla-Encrypt' => '1');
   }

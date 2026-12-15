@@ -1604,13 +1604,7 @@ sub visible_bugs {
         {param => $orig_id, function => 'Bugzilla::User->visible_bugs'});
     }
 
-    my $sth;
-
-    # Speed up the can_see_bug case.
-    if (scalar(@check_ids) == 1) {
-      $sth = $self->{_sth_one_visible_bug};
-    }
-    $sth ||= $dbh->prepare(
+    my $sth = $dbh->prepare(
 
       # This checks for groups that the bug is in that the user
       # *isn't* in. Then, in the Perl code below, we check if
@@ -1637,9 +1631,6 @@ sub visible_bugs {
               WHERE bugs.bug_id IN (' . join(',', ('?') x @check_ids) . ')
                     AND creation_ts IS NOT NULL '
     );
-    if (scalar(@check_ids) == 1) {
-      $self->{_sth_one_visible_bug} = $sth;
-    }
 
     $sth->execute(@check_ids);
     my $use_qa_contact = Bugzilla->params->{'useqacontact'};
