@@ -784,7 +784,7 @@ sub update_table_definitions {
     {TYPE => 'FULLTEXT', FIELDS => ['realname']});
 
   # Bug 2089200 - dkl@mozilla.com - must run before _migrate_nicknames(),
-  # which saves users through Bugzilla::User and so writes NULL nicknames.
+  # which claims nicknames and so needs '' already turned into NULL.
   _make_nicknames_unique();
   _migrate_nicknames() if $backfill_nicknames;
 

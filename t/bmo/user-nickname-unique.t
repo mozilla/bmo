@@ -113,9 +113,6 @@ ok(
 like($@, qr/already used by another account/,
   '... with the nickname taken error');
 
-# create's transaction is left open: Bugzilla::Error skips rollback in eval.
-$dbh->bz_rollback_transaction() if $dbh->bz_in_transaction();
-
 my $created = create_user("nickname-unique-created-$run\@mozilla.example",
   '*', nickname => "  nickcreated$run  ");
 is(stored_nickname($created), "nickcreated$run",

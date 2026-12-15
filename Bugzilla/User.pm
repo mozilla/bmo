@@ -731,6 +731,7 @@ sub update_last_seen_date {
 
 # Accessors for user attributes
 sub name           { $_[0]->{realname}; }
+sub nickname       { $_[0]->{nickname}; }
 sub login          { $_[0]->{login_name}; }
 sub extern_id      { $_[0]->{extern_id}; }
 sub email          { $_[0]->login . Bugzilla->params->{'emailsuffix'}; }
@@ -2821,11 +2822,12 @@ sub create {
   my ($class, $params) = @_;
   my $dbh = Bugzilla->dbh;
 
-  $dbh->bz_start_transaction();
-
+  # Checked before the transaction so a refused nickname leaves none open.
   # Inserted as NULL and claimed after the INSERT; see _claim_nickname.
   my $nickname = $class->_check_nickname($params->{nickname});
   $params->{nickname} = undef;
+
+  $dbh->bz_start_transaction();
 
   my $modification_ts = $dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
   $params->{modification_ts} = $modification_ts;

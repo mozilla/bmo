@@ -39,14 +39,14 @@ $t->post_ok(
   $url
     . 'rest/user' => $admin => json => {
     email     => "$nick\@webservice.test",
-    full_name => "Mention Target [:$nick]",
+    full_name => 'Mention Target',
     nickname  => $nick,
     password  => 'UiX1Shuuchid',
     }
 )->status_is(201);
 
 my $expected
-  = [{nick => $nick, name => "Mention Target [:$nick]", needinfo => 1}];
+  = [{nick => $nick, name => 'Mention Target', needinfo => 1}];
 
 # A comment on an existing bug.
 $t->post_ok($endpoint => $admin => json =>
@@ -81,7 +81,7 @@ $t->post_ok($endpoint => $admin => json =>
   ->status_is(200)
   ->json_is('/mentions' => [], 'nobody is notified on a bug they cannot see')
   ->json_is(
-  '/no_access' => [{nick => $nick, name => "Mention Target [:$nick]"}],
+  '/no_access' => [{nick => $nick, name => 'Mention Target'}],
   '... and they are listed as no_access'
   );
 

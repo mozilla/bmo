@@ -72,6 +72,18 @@
     [% END %]
   </td>
 </tr>
+<tr>
+  <th><label for="nickname">Nickname:</label></th>
+  <td>
+    [% IF editusers || disableusers %]
+      <input size="64" maxlength="255" name="nickname"
+             autocomplete="off"
+             id="nickname" value="[% otheruser.nickname FILTER html %]">
+    [% ELSE %]
+      [% otheruser.nickname FILTER html %]
+    [% END %]
+  </td>
+</tr>
 
 [% IF editusers %]
   <tr>
