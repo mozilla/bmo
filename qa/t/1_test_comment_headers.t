@@ -48,6 +48,9 @@ sub add_comment {
 add_comment('A comment', '404');
 add_comment('Buy this',  'spam');
 
+# A change is shown as part of a comment if the same user made both in the same
+# second, so make sure this one is later than the description.
+sleep 2;
 $t->put_ok("$rest/bug/$bug_id" => api_key_header('admin') => json =>
     {whiteboard => 'comment-headers'})
   ->status_is(200, 'A field is changed with no comment');
