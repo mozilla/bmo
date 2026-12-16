@@ -28,7 +28,10 @@ BEGIN {
   $ENV{BUGZILLA_ALLOW_INSECURE_HTTP} = 1;
 }
 
-use Bugzilla::Test::MockLocalconfig (urlbase => 'http://bmo.test');
+use Bugzilla::Test::MockLocalconfig (
+  urlbase            => 'http://bmo.test',
+  webhook_key_secret => 'webhook-key-secret',
+);
 use Bugzilla::Test::MockDB;
 use Bugzilla::Test::MockParams (
   github_push_comment_enabled => 1,
@@ -42,6 +45,7 @@ use Bugzilla::Bug;
 use Bugzilla::Constants;
 use Bugzilla::Group;
 use Bugzilla::User;
+use Bugzilla::User::APIKey;
 
 use Digest::SHA qw(hmac_sha256_hex);
 use Mojo::JSON  qw(encode_json);
@@ -63,14 +67,15 @@ my $dbh = Bugzilla->dbh;
 # push_comment does Bugzilla::User->check on this account before writing.
 create_user('github-automation@bmo.tld', '*');
 
-my $BOT_KEY = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd';    # varchar(40)
-my $bot     = create_user('webhook-bot@bmo.test', '*');
+my $bot = create_user('webhook-bot@bmo.test', '*');
 $dbh->do(
   'INSERT INTO user_group_map (user_id, group_id, isbless, grant_type)
    VALUES (?, ?, 0, ?)', undef, $bot->id,
   Bugzilla::Group->new({name => 'github-webhook-bot'})->id, GRANT_DIRECT
 );
-issue_api_key('webhook-bot@bmo.test', $BOT_KEY);
+my $bot_key
+  = Bugzilla::User::APIKey->create({user_id => $bot->id, webhook => 1});
+my $BOT_SECRET = $bot_key->webhook_secret;
 
 my $sec_group = Bugzilla::Group->create({
   name        => 'webhook-visibility-test-sec',
@@ -181,14 +186,15 @@ sub push_payload {
 # Sign and send the exact bytes, since _verify_signature HMACs the raw body.
 # no-qe-verify=1 because the qe-verify flag type does not exist in the mock DB.
 sub post_push {
-  my ($payload) = @_;
+  my ($payload, $secret) = @_;
   my $body = encode_json($payload);
   return $t->post_ok(
     '/rest/github/push_comment?no-qe-verify=1',
     {
-      'X-Hub-Signature-256' => 'sha256=' . hmac_sha256_hex($body, $BOT_KEY),
-      'X-GitHub-Event'      => 'push',
-      'Content-Type'        => 'application/json',
+      'X-Hub-Signature-256' => 'sha256='
+        . hmac_sha256_hex($body, $secret // $BOT_SECRET),
+      'X-GitHub-Event' => 'push',
+      'Content-Type'   => 'application/json',
     },
     $body
   );
@@ -307,7 +313,7 @@ sub post_pull_request {
   return $t->post_ok(
     '/rest/github/pull_request',
     {
-      'X-Hub-Signature-256' => 'sha256=' . hmac_sha256_hex($body, $BOT_KEY),
+      'X-Hub-Signature-256' => 'sha256=' . hmac_sha256_hex($body, $BOT_SECRET),
       'X-GitHub-Event'      => 'pull_request',
       'Content-Type'        => 'application/json',
     },
@@ -400,8 +406,60 @@ is(comment_count($pr_restricted_target),
 # queries user_api_keys directly rather than going through Bugzilla::Auth, so it
 # has to apply the is_enabled check itself -- otherwise the usual way to shut
 # off a compromised or retired bot (disable the account) would leave every one
-# of its keys signing valid webhooks. Kept last because it makes $BOT_KEY dead.
+# of its keys signing valid webhooks. Kept last because it makes $BOT_SECRET
+# dead.
 # ---------------------------------------------------------------------------
+
+# The api_key column of a new key holds a random value: an empty one would let
+# pods on the previous code accept a webhook signed with an empty key.
+post_push(push_payload($public_bug), '')
+  ->status_is(400, 'an empty key does not sign');
+
+# A webhook key signs only with its webhook secret.
+my ($stored)
+  = $dbh->selectrow_array('SELECT api_key FROM user_api_keys WHERE id = ?',
+  undef, $bot_key->id);
+post_push(push_payload($public_bug), $stored)
+  ->status_is(400, 'the api_key column of a webhook key does not sign');
+
+# Nor does the api_key column of another key created since bug 2092676, which
+# holds a random value, not its key.
+my $new_key = issue_api_key('webhook-bot@bmo.test');
+($stored)
+  = $dbh->selectrow_array('SELECT api_key FROM user_api_keys WHERE id = ?',
+  undef, $new_key->id);
+post_push(push_payload($public_bug), $stored)->status_is(400)->json_like(
+  '/message' => qr/signature/i,
+  'the api_key column of a new key does not sign'
+);
+
+# Until the api_key column is dropped, the API key of another key stored with
+# its text still signs, for webhooks set up before webhook keys.
+my $legacy_key = issue_api_key('webhook-bot@bmo.test');
+$dbh->do('UPDATE user_api_keys SET api_key = ? WHERE id = ?',
+  undef, $legacy_key->api_key, $legacy_key->id);
+post_push(push_payload($public_bug), $legacy_key->api_key)
+  ->status_is(200, 'the API key of another key still signs');
+
+# The keys that sign webhooks are recorded apart from REST use, to find the
+# ones to move to webhook keys before the api_key column is dropped.
+my $webhook_used = $dbh->selectcol_arrayref(
+  'SELECT id FROM user_api_keys WHERE last_webhook_used IS NOT NULL ORDER BY id');
+is(
+  $webhook_used,
+  [$bot_key->id, $legacy_key->id],
+  'last_webhook_used is set on the keys that signed a webhook'
+);
+
+# Without webhook_key_secret, webhook keys cannot sign, but the others still do.
+{
+  local Bugzilla->localconfig->{webhook_key_secret} = '';
+  post_push(push_payload($public_bug), $legacy_key->api_key)
+    ->status_is(200, 'without webhook_key_secret, another key still signs');
+  post_push(push_payload($public_bug))->status_is(400)
+    ->json_like('/message' => qr/signature/i, 'but not a webhook key');
+}
+
 my $before_comments = comment_count($public_bug);
 
 $dbh->do('UPDATE profiles SET is_enabled = 0, disabledtext = ? WHERE userid = ?',

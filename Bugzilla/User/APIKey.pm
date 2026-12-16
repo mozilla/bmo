@@ -17,6 +17,8 @@ use Bugzilla::User;
 use Bugzilla::Util qw(generate_random_password trim);
 use Bugzilla::Error;
 
+use Digest::SHA qw(hmac_sha256_hex sha256_hex);
+
 #####################################################################
 # Overridden Constants that are used as methods
 #####################################################################
@@ -26,6 +28,9 @@ use constant DB_COLUMNS => qw(
   id
   user_id
   api_key
+  api_key_hash
+  api_key_prefix
+  webhook
   app_id
   description
   revoked
@@ -42,24 +47,28 @@ use constant VALIDATORS     => {
   description => \&_check_description,
   revoked     => \&Bugzilla::Object::check_boolean,
   sticky      => \&Bugzilla::Object::check_boolean,
+  webhook     => \&_check_webhook,
 };
 use constant LIST_ORDER => 'id';
-use constant NAME_FIELD => 'api_key';
+use constant NAME_FIELD => 'api_key_prefix';
 
 # Exclude these objects from memcached
 use constant USE_MEMCACHED => 0;
 
 # Accessors
-sub id           { return $_[0]->{id} }
-sub user_id      { return $_[0]->{user_id} }
-sub api_key      { return $_[0]->{api_key} }
-sub app_id       { return $_[0]->{app_id} }
-sub description  { return $_[0]->{description} }
-sub revoked      { return $_[0]->{revoked} }
-sub creation_ts  { return $_[0]->{creation_ts} }
-sub last_used    { return $_[0]->{last_used} }
-sub last_used_ip { return $_[0]->{last_used_ip} }
-sub sticky       { return $_[0]->{sticky} }
+sub id             { return $_[0]->{id} }
+sub user_id        { return $_[0]->{user_id} }
+sub api_key        { return $_[0]->{api_key} }
+sub api_key_hash   { return $_[0]->{api_key_hash} }
+sub api_key_prefix { return $_[0]->{api_key_prefix} }
+sub webhook        { return $_[0]->{webhook} }
+sub app_id         { return $_[0]->{app_id} }
+sub description    { return $_[0]->{description} }
+sub revoked        { return $_[0]->{revoked} }
+sub creation_ts    { return $_[0]->{creation_ts} }
+sub last_used      { return $_[0]->{last_used} }
+sub last_used_ip   { return $_[0]->{last_used_ip} }
+sub sticky         { return $_[0]->{sticky} }
 
 # Helpers
 sub user {
@@ -82,6 +91,7 @@ sub update_last_used {
 # normally using the api keys.
 sub audit_log {
   my ($self, $changes) = @_;
+
   # Only interested in AUDIT_UPDATE
   if (ref $changes eq 'HASH') {
     delete $changes->{last_used};
@@ -101,11 +111,92 @@ sub run_create_validators {
   $params = $class->SUPER::run_create_validators($params);
   $params->{creation_ts}
     ||= Bugzilla->dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
+
+  # A webhook key has no hash: no REST request can find it.
+  unless ($params->{webhook}) {
+    $params->{api_key_hash}   = sha256_hex($params->{api_key});
+    $params->{api_key_prefix} = substr($params->{api_key}, 0, 8);
+  }
   return $params;
 }
 
-sub _check_api_key { return generate_random_password(40); }
+# Only the hash of the key is stored: the key is returned once, by create.
+# api_key gets another random value, which pods on the previous code can
+# neither look up nor sign webhooks with during the rolling deploy: an empty
+# value would let them accept webhooks signed with an empty key.
+sub insert_create_data {
+  my ($class, $field_values) = @_;
+  my $text = $field_values->{api_key};
+  $field_values->{api_key} = generate_random_password(40);
+  my $key = $class->SUPER::insert_create_data($field_values);
+  $key->{api_key} = $text;
+  return $key;
+}
+
+# The key whose text is $text, looked up by its hash. A key created by a pod
+# still on the code before bug 2092676 has no hash yet: it is looked up by its
+# text and gets its hash on the way. Never a webhook key, which only signs
+# webhooks.
+# ponytail: the lookup by text goes away with the api_key column (step 3).
+sub new_from_key {
+  my ($class, $text) = @_;
+
+  # sha256_hex dies on wide characters, which no key has.
+  return undef if !defined $text || $text eq '' || $text =~ /[^[:ascii:]]/;
+  my $dbh  = Bugzilla->dbh;
+  my $hash = sha256_hex($text);
+
+  my $id
+    = $dbh->selectrow_array(
+    'SELECT id FROM user_api_keys WHERE api_key_hash = ? AND webhook = 0',
+    undef, $hash);
+  return $class->new($id) if $id;
+
+  $id = $dbh->selectrow_array(
+    'SELECT id FROM user_api_keys
+      WHERE api_key_hash IS NULL AND api_key = ? AND webhook = 0', undef, $text
+  );
+  my $key = $id && $class->new($id);
+
+  # MySQL compares the text case-insensitively.
+  return undef if !$key || $key->api_key ne $text;
+  $dbh->do(
+    'UPDATE user_api_keys SET api_key_hash = ?, api_key_prefix = ? WHERE id = ?',
+    undef, $hash, substr($text, 0, 8), $id);
+  $key->{api_key_hash}   = $hash;
+  $key->{api_key_prefix} = substr($text, 0, 8);
+  return $key;
+}
+
+# The secret a webhook key signs GitHub webhooks with. It is derived, not
+# stored: signing a webhook takes both the database and localconfig.
+sub webhook_secret {
+  my ($self) = @_;
+  return undef unless $self->webhook;
+  return $self->derive_webhook_secret($self->id);
+}
+
+sub derive_webhook_secret {
+  my ($class, $id) = @_;
+  return hmac_sha256_hex("github-webhook:$id", _webhook_key_secret());
+}
+
+# With no secret, anyone who knows a key's id could sign as it.
+sub _webhook_key_secret {
+  return Bugzilla->localconfig->webhook_key_secret
+    || ThrowCodeError('webhook_key_secret_unset');
+}
+
+sub _check_api_key     { return generate_random_password(40); }
 sub _check_description { return trim($_[1]) || ''; }
+
+# A webhook key whose secret cannot be derived would be useless.
+sub _check_webhook {
+  my ($invocant, $value) = @_;
+  $value = Bugzilla::Object::check_boolean($invocant, $value);
+  _webhook_key_secret() if $value;
+  return $value;
+}
 
 sub _check_app_id {
   my ($invocant, $app_id) = @_;
@@ -134,7 +225,7 @@ Bugzilla::User::APIKey - Model for an api key belonging to a user.
   use Bugzilla::User::APIKey;
 
   my $api_key = Bugzilla::User::APIKey->new($id);
-  my $api_key = Bugzilla::User::APIKey->new({ name => $api_key });
+  my $api_key = Bugzilla::User::APIKey->new_from_key($api_key_text);
 
   # Class Functions
   $user_api_key = Bugzilla::User::APIKey->create({
@@ -150,6 +241,22 @@ thus provides all the methods of L<Bugzilla::Object> in addition to the methods
 listed below.
 
 =head1 METHODS
+
+=head2 Class Methods
+
+=over
+
+=item C<new_from_key($text)>
+
+Returns the API key whose text is C<$text>, or C<undef>. Looks it up by its
+hash; a key without a hash yet, created by the code before bug 2092676, is
+looked up by its text and gets its hash. Never returns a webhook key.
+
+=item C<derive_webhook_secret($id)>
+
+The secret of the webhook key whose id is C<$id>.
+
+=back
 
 =head2 Accessor Methods
 
@@ -169,7 +276,30 @@ The user id that this api key belongs to.
 
 =item C<api_key>
 
-The API key, which is a random string.
+The API key, which is a random string. Only the object returned by C<create>
+has it: the key itself is not stored, the C<api_key> column holds another
+random value.
+
+=item C<api_key_hash>
+
+The SHA-256 hash of the API key, in hex, which API requests look the key up by.
+C<undef> for a webhook key.
+
+=item C<api_key_prefix>
+
+The first 8 characters of the API key, to tell keys apart. C<undef> for a
+webhook key.
+
+=item C<webhook>
+
+If true, the key is a GitHub webhook key: a member of the
+C<github-webhook-bot> group signs GitHub webhooks with its C<webhook_secret>.
+Set when the key is created, and cannot be changed.
+
+=item C<webhook_secret>
+
+The secret of a webhook key, C<undef> for other keys. It is not stored but
+derived from the key's id and the C<webhook_key_secret> of localconfig.
 
 =item C<description>
 

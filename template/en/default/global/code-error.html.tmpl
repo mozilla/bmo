@@ -546,6 +546,10 @@
   [% ELSIF error == "github_pr_linking_disabled" %]
     Github linking of pull requests to attachments is not enabled for this site.
 
+  [% ELSIF error == "webhook_key_secret_unset" %]
+    GitHub webhook keys cannot be used because <code>webhook_key_secret</code>
+    is not set in <kbd>localconfig</kbd>.
+
   [% ELSIF error == "github_pr_not_pull_request" %]
     The webhook event was not for a GitHub pull request.
 
