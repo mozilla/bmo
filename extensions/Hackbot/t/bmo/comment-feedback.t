@@ -183,8 +183,16 @@ rate($triage, $reader,
   {rating => 'helpful', categories => ['wrong-file'], text => 'Spot on.'})
   ->status_is(200)->json_is('/categories', [])->json_is('/text', 'Spot on.');
 
-rate($triage, $reader, {rating => undef, text => 'Never mind.'})
-  ->status_is(200)->json_is('/rating', undef)->json_is('/text', '');
+@sent = ();
+rate($triage, $reader,
+  {rating => undef, categories => ['wrong-file'], text => 'See bug 1.'})
+  ->status_is(200)->json_is('/rating', undef)->json_is('/categories', [])
+  ->json_is('/text', 'See bug 1.');
+is($sent[0]->{text}, 'See bug 1.', 'text is sent without a rating');
+
+rate($triage, $reader, {rating => undef})->status_is(200)
+  ->json_is('/rating', undef)->json_is('/text', '');
+is($sent[1]->{rating}, undef, 'taking a rating back is sent');
 
 rate($triage, $admin, {rating => 'helpful'})->status_is(200);
 is($sent[-1]->{user_is_editbugs}, JSON::true, 'an editbugs member is marked');
@@ -257,6 +265,7 @@ ok($is_rate_limit->(['30', '60']), 'numbers given as strings are used');
 ok(!$is_rate_limit->([0,    60]),    'a zero count is not');
 ok(!$is_rate_limit->(['30', '1m']),  'a value with a unit is not');
 ok(!$is_rate_limit->([30]),          'a single value is not');
+ok(!$is_rate_limit->([30, 60, 0]),   'a third value is not');
 ok(!$is_rate_limit->([undef, 60]),   'a missing value is not');
 ok(!$is_rate_limit->([[30], 60]),    'a nested list is not');
 ok(!$is_rate_limit->({count => 30}), 'an object is not');

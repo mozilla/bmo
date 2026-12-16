@@ -17,16 +17,20 @@
 <div id="cfb-[% comment.count FILTER none %]" class="hackbot-feedback"
      data-comment-id="[% comment.id FILTER none %]"
      [% IF comment.collapsed +%] style="display:none"[% END %]>
-  <div class="hackbot-feedback-ratings" role="group" aria-label="Rate this Hackbot comment">
+  <div class="hackbot-feedback-ratings" role="group" aria-label="Feedback on this Hackbot comment">
     <button type="button" class="hackbot-feedback-rating secondary small" data-rating="helpful"
-            aria-pressed="false" aria-controls="[% panel_id FILTER html %]">
+            aria-pressed="false">
       <span class="icon" aria-hidden="true"></span>
       Helpful
     </button>
     <button type="button" class="hackbot-feedback-rating secondary small" data-rating="not_helpful"
-            aria-pressed="false" aria-controls="[% panel_id FILTER html %]">
+            aria-pressed="false">
       <span class="icon" aria-hidden="true"></span>
       Not helpful
+    </button>
+    <button type="button" class="hackbot-feedback-toggle secondary small"
+            aria-expanded="false" aria-controls="[% panel_id FILTER html %]">
+      Add feedback
     </button>
     <span class="hackbot-feedback-status" role="status"></span>
   </div>
@@ -44,7 +48,7 @@
       </fieldset>
     [% END %]
     <input type="text" class="hackbot-feedback-text" maxlength="[% feedback.max_text FILTER html %]"
-           aria-label="Details (optional)">
+           aria-label="Feedback">
     <p class="hackbot-feedback-note">Sent to the Hackbot team, not posted on the [% terms.bug %].</p>
     <div class="hackbot-feedback-actions">
       <button type="button" class="hackbot-feedback-submit primary small">Submit</button>

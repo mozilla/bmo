@@ -23,6 +23,11 @@
   align-items: center;
 }
 
+/* The icons make the rating buttons taller. */
+.hackbot-feedback-toggle {
+  align-self: stretch;
+}
+
 .hackbot-feedback-rating {
   display: inline-flex;
   gap: 4px;

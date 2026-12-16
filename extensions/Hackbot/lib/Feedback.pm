@@ -82,8 +82,9 @@ sub for_comment {
   };
 }
 
-# Checks a request body: rating (helpful, not_helpful or null to take a rating
-# back), categories and text. Returns ($feedback) or (undef, $error, $vars).
+# Checks a request body: rating (helpful, not_helpful, or null for none or to
+# take one back), categories and text. Text needs no rating. Returns
+# ($feedback) or (undef, $error, $vars).
 sub validate {
   my ($class, $comment, $params) = @_;
 
@@ -107,11 +108,10 @@ sub validate {
     if length($text) > HACKBOT_FEEDBACK_MAX_TEXT;
 
   # Categories say what went wrong, so they only go with not_helpful, in the
-  # order they are offered. Taking a rating back takes the rest with it.
+  # order they are offered.
   my %chosen = map { $_ => 1 } @$chosen;
   my @categories
     = ($rating // '') eq 'not_helpful' ? grep { $chosen{$_} } @known : ();
-  $text = '' unless defined $rating;
 
   return ({rating => $rating, categories => \@categories, text => $text});
 }
@@ -121,11 +121,13 @@ sub _invalid {
   return (undef, 'invalid_parameter', {name => $name, err => $err});
 }
 
-# Whether $limit is a usable [count, seconds] rate: two positive integers.
+# Whether $limit is a usable [count, seconds] rate: exactly two positive
+# integers. should_rate_limit takes a third value as its number of tries, and
+# zero tries would let everything through.
 sub _is_rate_limit {
   my ($limit) = @_;
-  return 0 if ref $limit ne 'ARRAY' || @$limit < 2;
-  foreach my $value (@$limit[0, 1]) {
+  return 0 if ref $limit ne 'ARRAY' || @$limit != 2;
+  foreach my $value (@$limit) {
     return 0 if !defined $value || ref $value || $value !~ /\A\d+\z/a;
     return 0 if $value < 1;
   }
