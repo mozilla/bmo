@@ -36,8 +36,8 @@ my $bug = create_bug(
   bug_type    => 'defect',
   assigned_to => 'nobody@mozilla.org',
 );
-my $field  = 'status_whiteboard';
-my $second = 0;
+my $field = 'status_whiteboard';
+my $tick  = 0;
 
 # The added value of $field as GetBugActivity shows it for the change at $when.
 sub history_value {
@@ -50,7 +50,7 @@ sub history_value {
 
 sub round_trip {
   my ($value) = @_;
-  my $when = sprintf('2026-12-16 00:00:%02d', $second++);
+  my $when = sprintf('2026-12-16 00:00:%02d', $tick++);
   Bugzilla::Bug::LogActivityEntry($bug->id, $field, '', $value, $who, $when);
   return history_value($when);
 }
