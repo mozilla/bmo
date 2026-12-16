@@ -930,6 +930,17 @@ sub CSP_ENFORCE_CGI {
     editversions_cgi        => 1,
     sanitycheck_cgi         => 1,
     view_job_queue_cgi      => 1,
+
+    # Bug 2097382: read-only bug views and reports
+    describecomponents_cgi  => 1,
+    describekeywords_cgi    => 1,
+    duplicates_cgi          => 1,
+    post_bug_cgi            => 1,
+    reports_cgi             => 1,
+    show_activity_cgi       => 1,
+    showdependencygraph_cgi => 1,
+    showdependencytree_cgi  => 1,
+    summarize_time_cgi      => 1,
   };
 }
 
