@@ -51,7 +51,7 @@
   [% available_columns.$column_desc = column %]
 [% END %]
 
-<form name="changecolumns" action="[% basepath FILTER none %]colchange.cgi" onsubmit="change_submit();" data-no-csrf>
+<form name="changecolumns" action="[% basepath FILTER none %]colchange.cgi" data-no-csrf>
   <input type="hidden" name="rememberedquery" value="[% buffer FILTER html %]">
     <table>
       <tr>
@@ -62,22 +62,20 @@
       <tr>
         <td>
           <select name="available_columns" id="available_columns"
-                  size="15" multiple="multiple" onchange="updateView();"
+                  size="15" multiple="multiple"
                   class="bz_default_hidden">
           </select>
         </td>
         <td>
           <button type="button" id="select_button" name="select"
-                  class="bz_default_hidden arrow_button"
-                  onclick="move_select()">&rarr;</button>
+                  class="bz_default_hidden arrow_button">&rarr;</button>
           <br><br>
           <button type="button" id="deselect_button" name="deselect"
-                  class="bz_default_hidden arrow_button"
-                  onclick="move_deselect()">&larr;</button>
+                  class="bz_default_hidden arrow_button">&larr;</button>
         </td>
         <td>
           <select name="selected_columns" id="selected_columns"
-                  size="15" multiple="multiple" onchange="updateView();">
+                  size="15" multiple="multiple">
             [% FOREACH column = collist %]
                 <option value="[% column FILTER html %]" selected="selected">
                 [% (field_descs.${column} || column) FILTER html %]
@@ -95,12 +93,10 @@
         </td>
         <td>
           <button type="button" id="up_button" name="up"
-                  class="bz_default_hidden arrow_button"
-                  onclick="move_up()">&uarr;</button>
+                  class="bz_default_hidden arrow_button">&uarr;</button>
           <br><br>
           <button type="button" id="down_button" name="down"
-                  class="bz_default_hidden arrow_button"
-                  onclick="move_down()">&darr;</button>
+                  class="bz_default_hidden arrow_button">&darr;</button>
         </td>
       </tr>
     </table>
