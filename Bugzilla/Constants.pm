@@ -944,6 +944,9 @@ sub CSP_ENFORCE_CGI {
 
     # Bug 2097394: editworkflow.cgi
     editworkflow_cgi => 1,
+
+    # Bug 2097395: quips.cgi
+    quips_cgi => 1,
   };
 }
 
