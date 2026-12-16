@@ -55,12 +55,16 @@
 [% IF restrictablegroups.size %]
   <p><input type="checkbox" name="grouprestrict" value="1" id="grouprestrict">
   <label for="grouprestrict">Restrict to users belonging to group</label>
-  <select name="groupid"
-          onchange="document.forms['f'].grouprestrict.checked=true">
+  <select name="groupid" id="groupid">
     [% FOREACH group = restrictablegroups %]
       <option value="[% group.id FILTER html %]">[% group.name FILTER html %]</option>
     [% END %]
   </select></p>
+  <script [% script_nonce FILTER none %]>
+    document.getElementById('groupid').addEventListener('change', function () {
+      document.getElementById('grouprestrict').checked = true;
+    });
+  </script>
 [% END %]
 
 [% Hook.process('end') %]
