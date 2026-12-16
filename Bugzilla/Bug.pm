@@ -5176,6 +5176,11 @@ sub _join_activity_entries {
     return $current_change . $new_change;
   }
 
+  # Hyphen and hard splits never dropped a separator, in any era
+  if ($current_change =~ /-$/ || length($current_change) == MAX_LINE_LENGTH) {
+    return $current_change . $new_change;
+  }
+
   # All other fields get a space unless the first character of the second
   # string is a comma or space
   if (substr($new_change, 0, 1) eq ',' || substr($new_change, 0, 1) eq ' ') {
