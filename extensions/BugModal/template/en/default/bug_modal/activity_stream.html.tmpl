@@ -179,7 +179,6 @@
           </div>
         </div>
         [% Hook.process('before_comment_actions', 'bug_modal/activity_stream.html.tmpl') %]
-        [%# The private state has to be always visible, so keep it out of the comment actions %]
         [% IF user.is_insider && bug.check_can_change_field('longdesc', 0, 1).allowed %]
           [% IF comment.is_private %]
             <div class="comment-private edit-hide bz_private">
@@ -195,20 +194,50 @@
           </div>
         [% END %]
         [% IF user.id %]
-          <div class="comment-actions" role="group" aria-label="Comment Actions">
-            [% Hook.process('comment_action', 'bug_modal/activity_stream.html.tmpl') %]
-            [% IF user.can_tag_comments %]
-              <button type="button" class="tag-btn ghost iconic" aria-label="Tag" title="Tag"
-                      data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]">
-                <span class="icon" aria-hidden="true"></span>
-              </button>
-            [% END %]
-            <button type="button" class="reply-btn ghost iconic" aria-label="Reply" title="Reply"
-                    [%= 'disabled' IF !comment.body %]
-                    data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]"
-                    data-reply-name="[% comment.author.name || comment.author.nick FILTER html %]">
+          <div class="comment-actions">
+            <button type="button" class="comment-menu-btn ghost iconic" aria-label="Comment Actions"
+                    title="Comment Actions" aria-haspopup="menu" aria-expanded="false"
+                    aria-controls="comment-menu-[% comment.count FILTER none %]">
               <span class="icon" aria-hidden="true"></span>
             </button>
+            <div role="menu" id="comment-menu-[% comment.count FILTER none %]" aria-label="Comment Actions" hidden>
+              <button type="button" role="menuitem" tabindex="-1" class="copy-link-btn">
+                <span class="label">Copy Link</span>
+              </button>
+              [%# The `text` API field has generated lines, e.g. for an attachment, so copy the original text.
+                # For Hackbot comments, though, `text` leaves out the hidden metadata. %]
+              [% text_field = comment.hackbot ? 'text' : 'raw_text' %]
+              [% text_format = Param('use_markdown') && comment.is_markdown ? 'Markdown' : 'Text' %]
+              <button type="button" role="menuitem" tabindex="-1" class="copy-text-btn"
+                      [%= 'disabled' IF !comment.body %]
+                      data-id="[% comment.id FILTER none %]" data-field="[% text_field FILTER none %]"
+                      data-format="[% text_format FILTER none %]">
+                <span class="label">Copy [% text_format FILTER none %]</span>
+              </button>
+              [% IF user.settings.quote_replies.value != 'off' %]
+                <button type="button" role="menuitem" tabindex="-1" class="reply-btn"
+                        [%= 'disabled' IF !comment.body %]
+                        data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]"
+                        data-reply-name="[% comment.author.name || comment.author.nick FILTER html %]">
+                  <span class="label">
+                    [%~ user.settings.quote_replies.value == 'quoted_reply' ? 'Quote Reply' : 'Reply' ~%]
+                  </span>
+                </button>
+              [% END %]
+              [% edit_actions = BLOCK %]
+                [% Hook.process('comment_action', 'bug_modal/activity_stream.html.tmpl') %]
+                [% IF user.can_tag_comments %]
+                  <button type="button" role="menuitem" tabindex="-1" class="tag-btn"
+                          data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]">
+                    <span class="label">Tag</span>
+                  </button>
+                [% END %]
+              [% END %]
+              [% IF edit_actions.search('\S') %]
+                <div role="separator"></div>
+                [% edit_actions FILTER none %]
+              [% END %]
+            </div>
           </div>
         [% END %]
         [% PROCESS expand_button %]

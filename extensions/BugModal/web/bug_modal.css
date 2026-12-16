@@ -1004,10 +1004,9 @@ td.flag-requestee {
   outline: 2px solid var(--focused-control-border-color);
 }
 
-/* Collapsed change sets: comments hidden by default have an alternative header. The actions would
-  cover the Expand button. */
+/* Collapsed change sets: comments hidden by default have an alternative header */
 .change-set.is-collapsed > :is(.attachment, .comment-text, .comment-reactions, .activity),
-.change-set.is-collapsed :is(.change-meta, .comment-tags, .comment-actions),
+.change-set.is-collapsed :is(.change-meta, .comment-tags),
 .change-set.is-collapsed.is-default-collapsed .change-head:not(.default-collapsed),
 .change-set:not(.is-collapsed) :is(.default-collapsed, .expand-btn) {
   display: none;
@@ -1021,14 +1020,12 @@ td.flag-requestee {
 
 .change-head-main {
   display: flex;
-  position: relative;
   align-items: center;
   gap: 8px;
 }
 
 .change-gravatar {
   flex: none;
-  align-self: flex-start;
 }
 
 /* Gravatars can be disabled in the user preferences */
@@ -1046,7 +1043,7 @@ td.flag-requestee {
   min-width: 0;
 }
 
-.change-set:not(.is-collapsed) .change-info {
+.change-set:not(.is-collapsed) :is(.change-gravatar, .change-info) {
   align-self: flex-start;
 }
 
@@ -1093,77 +1090,57 @@ h3.change-name a {
   flex: none;
 }
 
-/* Float the actions at the top right corner of the comment. They stick out of the header so that the
-  content underneath, e.g. the Private checkbox, is still clickable. */
 .comment-actions {
-  display: flex;
+  position: relative;
+  flex: none;
+}
+
+/* Use the same look as the icons on the global header */
+:is(.comment-menu-btn, .expand-btn) .icon {
+  opacity: .75;
+  font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+}
+
+.comment-menu-btn .icon::before {
+  content: '\E5D3';
+}
+
+.comment-actions [role="menu"] {
   position: absolute;
-  top: -28px;
-  right: -12px;
-  z-index: 1;
-  align-items: center;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
   border: 1px solid var(--menu-border-color);
-  border-radius: 8px;
-  padding: 4px;
+  border-radius: var(--menu-border-radius);
+  min-width: 120px;
+  color: var(--menu-foreground-color);
   background-color: var(--menu-background-color);
   box-shadow: var(--menu-box-shadow);
 }
 
-.comment-actions button.iconic {
-  width: 28px;
+/* Arrow pointing at the button */
+.comment-actions [role="menu"]::before {
+  position: absolute;
+  top: -6px;
+  right: 10px;
+  border: 1px solid var(--menu-border-color);
+  border-width: 1px 0 0 1px;
+  width: 10px;
+  height: 10px;
+  background-color: var(--menu-background-color);
+  transform: rotate(45deg);
+  content: '';
 }
 
-/* Reveal the actions on mouse hover, keyboard focus or long press. Use `opacity` so that the buttons
-  are still focusable. See `initLongPress()` in `comments.js` for touchscreens. */
-.change-set:not(:hover, .show-actions) .comment-actions:not(:focus-within) {
-  opacity: 0;
+.comment-actions [role="menuitem"] {
+  position: relative;
+  border: 0;
+  text-align: start;
+}
+
+.comment-actions [role="menuitem"]:disabled {
+  color: var(--disabled-control-foreground-color);
   pointer-events: none;
-}
-
-/* Ignore the focus left by a mouse click. This is a separate rule because older browsers, including
-  Firefox 115 ESR, drop the whole rule if `:has()` is not supported. */
-.change-set:not(:hover, .show-actions) .comment-actions:not(:has(:focus-visible)) {
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: none) {
-  .change-head-main {
-    -webkit-user-select: none;
-    user-select: none;
-  }
-
-  /* Prevent the image context menu from interrupting a long press */
-  .change-gravatar .gravatar {
-    pointer-events: none;
-  }
-
-  .comment-actions {
-    gap: 4px;
-  }
-
-  .comment-actions button.iconic {
-    width: 40px;
-  }
-
-  /* A tap leaves the element in the hover state, so ignore it */
-  .change-set:not(.show-actions) .comment-actions:not(:focus-within) {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .change-set:not(.show-actions) .comment-actions:not(:has(:focus-visible)) {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
-.comment-actions .tag-btn .icon::before {
-  content: '\E54E';
-}
-
-.comment-actions .reply-btn .icon::before {
-  content: '\E15E';
 }
 
 .expand-btn {

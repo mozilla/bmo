@@ -378,94 +378,138 @@ $(function() {
         .on('click', '.close-btn', function(event) {
             event.preventDefault();
             $('#' + $(this).data('for')).hide();
-        });
+        })
+        .on('click', '.copy-link-btn', function() {
+            Bugzilla.Clipboard.copy(this.closest('.change-set').querySelector('.change-name a').href, {
+                successMessage: 'Link copied!',
+                errorMessage: 'Couldn’t copy link',
+            });
+        })
+        .on('click', '.copy-text-btn', async function() {
+            const { id, field, format } = this.dataset;
+            const errorMessage = `Couldn’t copy ${format === 'Text' ? 'text' : format}`;
+            const options = { successMessage: `${format} copied!`, errorMessage };
+            const getText = async () => {
+                const { comments } = await Bugzilla.API.get(`bug/comment/${id}`, { include_fields: field });
 
-    /**
-     * Show the comment actions when the comment header is long-pressed on a touchscreen, where they
-     * cannot be revealed with a mouse hover. A mouse or stylus also needs a long press if the device
-     * doesn’t support hover, e.g. a tablet.
-     */
-    const initLongPress = () => {
-        const DURATION = 500;
-        const MOVE_TOLERANCE = 10;
-        const CLICK_DELAY = 400;
-        const main = document.querySelector('#main-inner');
-        const canHover = window.matchMedia('(hover: hover)');
-        let timer;
-        let resetTimer;
-        let pressedOutside = false;
-        let origin;
-        let activeChangeSet;
+                return comments[id][field];
+            };
 
-        const cancel = () => window.clearTimeout(timer);
+            if (Bugzilla.Clipboard.canCopy) {
+                // Pass a promise instead of waiting for the text, because Safari only allows writing to
+                // the clipboard right after a user action
+                const blob = getText().then(text => new Blob([text], { type: 'text/plain' }));
 
-        const hideActions = () => {
-            activeChangeSet?.classList.remove('show-actions');
-            activeChangeSet = undefined;
-        };
-
-        document.addEventListener('pointerdown', event => {
-            const { target, pointerType, isPrimary, button, clientX, clientY } = event;
-
-            cancel();
-            window.clearTimeout(resetTimer);
-            pressedOutside = !target.closest('.comment-actions');
-
-            if (pressedOutside) {
-                hideActions();
-            }
-
-            const head = target.closest('#main-inner .change-head-main');
-
-            // Links have a native context menu, and form controls have their own behavior
-            if (
-                !isPrimary || button !== 0 || (pointerType !== 'touch' && canHover.matches) ||
-                !head?.querySelector('.comment-actions') || target.closest('a, button, input, label')
-            ) {
+                Bugzilla.Clipboard.copy({ 'text/plain': blob }, options);
                 return;
             }
 
-            origin = { clientX, clientY };
-            timer = window.setTimeout(() => {
-                activeChangeSet = head.closest('.change-set');
-                activeChangeSet.classList.add('show-actions');
-            }, DURATION);
-        });
-
-        document.addEventListener('pointermove', ({ clientX, clientY }) => {
-            if (origin && Math.hypot(clientX - origin.clientX, clientY - origin.clientY) > MOVE_TOLERANCE) {
-                cancel();
+            // Firefox 115 ESR can only write plain text
+            try {
+                Bugzilla.Clipboard.copy(await getText(), options);
+            } catch {
+                Bugzilla.Toast.show(errorMessage);
             }
         });
 
-        // `pointercancel` is fired when the user starts scrolling
-        ['pointerup', 'pointercancel'].forEach(type => {
-            document.addEventListener(type, () => {
-                cancel();
-                // The click event, if any, comes right after this
-                resetTimer = window.setTimeout(() => { pressedOutside = false; }, CLICK_DELAY);
-            });
-        });
+    /**
+     * Enable the comment actions menus. Use event delegation instead of the `.dropdown` widget so that
+     * it works for comments added later and is not affected by the number of comments.
+     */
+    const initActionMenus = () => {
+        /** Wrapper of the currently open menu. */
+        let $open;
 
-        // The actions can appear under the finger, so ignore a click unless it was pressed on them.
-        // `detail` is 0 if the click was made with the keyboard or a script.
-        main.addEventListener('click', event => {
-            if (pressedOutside && event.detail > 0 && event.target.closest('.comment-actions')) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
+        const getButton = $actions => $actions.querySelector('.comment-menu-btn');
+        const getMenu = $actions => $actions.querySelector('[role="menu"]');
+
+        const toggleMenu = ($actions, expanded) => {
+            getButton($actions).setAttribute('aria-expanded', expanded);
+            getMenu($actions).hidden = !expanded;
+            $open = expanded ? $actions : undefined;
+        };
+
+        const closeMenu = () => {
+            if (!$open) {
+                return;
+            }
+
+            // Don’t lose the focus when the focused item is hidden. The action can still move it.
+            if (getMenu($open).contains(document.activeElement)) {
+                getButton($open).focus();
+            }
+
+            toggleMenu($open, false);
+        };
+
+        // A click anywhere, including on a menu item, closes the open menu. Use the capture phase
+        // because some controls, e.g. the reaction button, stop the event propagation.
+        document.addEventListener('click', ({ target, detail }) => {
+            const $actions = target.closest('.comment-menu-btn')?.closest('.comment-actions');
+            const wasOpen = $actions && $actions === $open;
+
+            closeMenu();
+
+            if ($actions && !wasOpen) {
+                // The Clipboard API is not available in an insecure context
+                if (!navigator.clipboard?.writeText) {
+                    $actions.querySelectorAll('.copy-link-btn, .copy-text-btn').forEach($button => {
+                        $button.disabled = true;
+                    });
+                }
+
+                toggleMenu($actions, true);
+                // Move the focus to the first item if the button was activated with the keyboard, in
+                // which case `detail` is 0. Safari doesn’t focus a clicked button by itself.
+                const $item = detail ? null : getMenu($actions).querySelector(':enabled');
+                ($item ?? getButton($actions)).focus();
             }
         }, { capture: true });
 
-        main.addEventListener('click', ({ target }) => {
-            if (target.closest('.comment-actions button')) {
-                hideActions();
+        document.addEventListener('keydown', event => {
+            // Holding the Enter key should not activate the item that gets the focus when the menu is
+            // opened, or the button that gets it back when the menu is closed
+            if (event.key === 'Enter' && event.repeat && event.target.closest('.comment-actions')) {
+                event.preventDefault();
+                return;
+            }
+
+            if (!$open || event.ctrlKey || event.altKey || event.metaKey) {
+                return;
+            }
+
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu();
+                return;
+            }
+
+            const items = [...getMenu($open).querySelectorAll('[role="menuitem"]:enabled')];
+            const index = items.indexOf(document.activeElement);
+            const $item = {
+                ArrowDown: items[(index + 1) % items.length],
+                ArrowUp: items.at(index > 0 ? index - 1 : -1),
+                Home: items[0],
+                End: items.at(-1),
+            }[event.key];
+
+            if ($item) {
+                event.preventDefault();
+                $item.focus();
+            }
+        });
+
+        // Close the menu when the focus leaves it, e.g. with the Tab key
+        document.addEventListener('focusin', ({ target }) => {
+            if ($open && !$open.contains(target)) {
+                closeMenu();
             }
         });
     };
 
     updateTagsMenu();
     initReactions();
-    initLongPress();
+    initActionMenus();
 });
 
 /**

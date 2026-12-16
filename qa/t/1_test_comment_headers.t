@@ -7,7 +7,7 @@
 
 # Bug 2093766: Comments are collapsed and expanded with the Timeline and Tags
 # menus, a collapsed comment has an Expand button, and the comment actions are
-# revealed with a long press on a touchscreen.
+# in a menu.
 
 use strict;
 use warnings;
@@ -97,29 +97,91 @@ is(expanded(), 'c1', 'The Tags menu shows comments with the tag');
 click_js('#comment-tags-menu [data-comment-tag=""]');
 is(expanded(), 'c0 c1 change', 'Reset in the Tags menu restores the default');
 
-# Send a touch to the header of comment 1.
-sub touch_header {
-  my ($type) = @_;
-  $sel->driver->execute_script(<<'JS', $type);
-document.querySelector('#c1 .change-info').dispatchEvent(
-  new PointerEvent(arguments[0], {bubbles: true, pointerType: 'touch', isPrimary: true}));
+# The state of the actions menu on comment 1: the visible items, or an empty
+# string if the menu is closed.
+sub menu_items {
+  return $sel->driver->execute_script(<<'JS');
+return [...document.querySelectorAll('#c1 .comment-actions [role="menuitem"]')]
+  .filter(item => item.getClientRects().length)
+  .map(item => item.textContent.trim())
+  .join(' ');
 JS
 }
 
-sub actions_revealed {
-  return $sel->driver->execute_script(
-    q{return document.querySelector('#c1').matches('.show-actions') ? 1 : 0});
+sub press_key {
+  my ($key) = @_;
+  $sel->driver->execute_script(<<'JS', $key);
+document.activeElement.dispatchEvent(
+  new KeyboardEvent('keydown', {key: arguments[0], bubbles: true, cancelable: true}));
+JS
 }
 
-touch_header('pointerdown');
-touch_header('pointerup');
-sleep 1;
-is(actions_revealed(), 0, 'A tap does not reveal the comment actions');
+is(menu_items(), '', 'The actions menu is closed by default');
 
-touch_header('pointerdown');
-sleep 1;
-touch_header('pointerup');
-is(actions_revealed(), 1, 'A long press reveals the comment actions');
+click_js('#c1 .comment-menu-btn');
+like(
+  menu_items(),
+  qr/^Copy Link Copy (?:Markdown|Text) Quote Reply .*\bTag$/,
+  'The button opens the actions menu'
+);
+
+press_key('End');
+is(
+  $sel->driver->execute_script(
+    'return document.activeElement.textContent.trim()'),
+  'Tag',
+  'The End key moves to the last item'
+);
+
+press_key('Escape');
+is(menu_items(), '', 'The Escape key closes the menu');
+
+click_js('#c1 .comment-menu-btn');
+click_js('#c1 .tag-btn');
+is(menu_items(), '', 'Choosing an item closes the menu');
+ok(
+  $sel->driver->execute_script(
+    q{return !!document.querySelector('#c1 #ctag').getClientRects().length}),
+  '... and runs the action'
+);
+
+# The copy items. The copied text is what the author wrote, without the lines
+# that are generated for an attachment.
+$t->post_ok("$rest/bug/$bug_id/attachment" => api_key_header('admin') =>
+    json => {
+    data         => 'bG9n',
+    file_name    => 'log.txt',
+    summary      => 'Log file',
+    content_type => 'text/plain',
+    comment      => 'See the **log**',
+    })->status_is(201, 'An attachment is added with a comment');
+go_to_bug($sel, $bug_id, 1);
+
+# The clipboard is not available over HTTP, so see what would be copied.
+sub copied {
+  my ($selector) = @_;
+  $sel->driver->execute_script(<<'JS', $selector);
+const button = [...document.querySelectorAll('#main-inner .comment')].pop()
+  .querySelector(arguments[0]);
+window.copied = '';
+Bugzilla.Clipboard.copy = async data => {
+  window.copied = typeof data === 'string' ? data : await (await data['text/plain']).text();
+};
+button.disabled = false;
+button.click();
+JS
+  for (1 .. 20) {
+    my $copied = $sel->driver->execute_script('return window.copied');
+    return $copied if $copied;
+    sleep 1;
+  }
+  return '';
+}
+
+like(copied('.copy-link-btn'),
+  qr/show_bug\.cgi\?id=$bug_id#c3$/, 'Copy Link copies the URL of the comment');
+is(copied('.copy-text-btn'),
+  'See the **log**', 'Copy Markdown copies the original text');
 
 logout($sel);
 

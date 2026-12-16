@@ -45,7 +45,7 @@ Bugzilla.InlineCommentEditor = class InlineCommentEditor extends Bugzilla.Commen
     /** @type {HTMLElement} */
     this.$commentBody = $commentBody;
     /** @type {HTMLButtonElement} */
-    this.$editButton = $changeSet.querySelector('.edit-btn');
+    this.$menuButton = $changeSet.querySelector('.comment-menu-btn');
     /** @type {HTMLAnchorElement} */
     this.$revisionsLink = $changeSet.querySelector('.change-revisions a');
 
@@ -175,16 +175,16 @@ Bugzilla.InlineCommentEditor = class InlineCommentEditor extends Bugzilla.Commen
   }
 
   /**
-   * Enable or disable the buttons on the comment actions toolbar (not the editor’s own toolbar)
-   * while the comment is being edited to avoid any unexpected behavior. The Reply button should
-   * always be disabled if the comment is empty.
+   * Enable or disable the comment actions menu and its items (not the editor’s own toolbar)
+   * while the comment is being edited to avoid any unexpected behavior. The Copy Text and Reply
+   * items should always be disabled if the comment is empty.
    * @param {Boolean} disabled Whether to disable the buttons.
    */
   toggleCommentActionButtons(disabled) {
     this.$changeSet
       .querySelectorAll('.comment-actions button')
       .forEach((/** @type {HTMLButtonElement} */ $button) => {
-        $button.disabled = $button.matches('.reply-btn') && this.isEmpty ? true : disabled;
+        $button.disabled = (this.isEmpty && $button.matches('.copy-text-btn, .reply-btn')) || disabled;
       });
   }
 
@@ -285,11 +285,7 @@ Bugzilla.InlineCommentEditor = class InlineCommentEditor extends Bugzilla.Commen
    */
   finish() {
     this.toggleCommentActionButtons(false);
-    // The focus keeps the floating comment actions open over the header on touchscreens
-    const $focusTarget = window.matchMedia('(hover: none)').matches
-      ? this.$changeSet.querySelector('.change-name a')
-      : this.$editButton;
-    $focusTarget.focus();
+    this.$menuButton.focus();
     this.$commentBody.hidden = false;
     this.$outer.remove();
   }
@@ -302,6 +298,8 @@ Bugzilla.InlineCommentEditor = class InlineCommentEditor extends Bugzilla.Commen
    */
   static activate($changeSet) {
     $changeSet.querySelector('.edit-btn')?.addEventListener('click', () => {
+      // Expand the comment if it’s collapsed
+      $changeSet.classList.remove('is-collapsed');
       new Bugzilla.InlineCommentEditor($changeSet);
     });
   }
