@@ -149,6 +149,10 @@ is(header_name_for(cgi => 1, action => 'createaccount_cgi'),
 is(header_name_for(cgi => 1, action => 'editusers_cgi'),
   ENFORCE, 'editusers.cgi enforces');
 
+# Bug 2097398: request.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'request_cgi'),
+  ENFORCE, 'request.cgi enforces');
+
 # show_bug.cgi is not in the allowlist, so every format except modal (which
 # passes report_only => 0 explicitly) must stay report-only. format=multiple
 # renders bug/show-multiple.html.tmpl, which still carries inline event

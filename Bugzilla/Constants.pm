@@ -953,6 +953,9 @@ sub CSP_ENFORCE_CGI {
 
     # Bug 2097397: editusers.cgi
     editusers_cgi => 1,
+
+    # Bug 2097398: request.cgi
+    request_cgi => 1,
   };
 }
 
