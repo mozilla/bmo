@@ -33,6 +33,14 @@ function initChangeColumns() {
     switch_options(sel_select, av_select, false);
     sel_select.selectedIndex = -1;
     updateView();
+
+    document.forms.changecolumns.addEventListener("submit", change_submit);
+    av_select.addEventListener("change", updateView);
+    sel_select.addEventListener("change", updateView);
+    document.getElementById("select_button").addEventListener("click", move_select);
+    document.getElementById("deselect_button").addEventListener("click", move_deselect);
+    document.getElementById("up_button").addEventListener("click", move_up);
+    document.getElementById("down_button").addEventListener("click", move_down);
 }
 
 function switch_options(from_box, to_box, selected) {
