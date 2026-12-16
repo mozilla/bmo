@@ -150,10 +150,16 @@
           }
         }
         document.write(' <input type="button" name="uncheck_all" '
-                      +'value="Uncheck All" onclick="SetCheckboxes(false);">');
+                      +'id="uncheck_all" value="Uncheck All">');
         document.write(' <input type="button" name="check_all" '
-                      +'value="Check All" onclick="SetCheckboxes(true);">');
+                      +'id="check_all" value="Check All">');
         //--></script>
+      <script [% script_nonce FILTER none %]>
+        document.getElementById('uncheck_all').addEventListener('click',
+          function () { SetCheckboxes(false); });
+        document.getElementById('check_all').addEventListener('click',
+          function () { SetCheckboxes(true); });
+      </script>
 
       <input type="submit" id="update" value="Save Changes">
     </form>
