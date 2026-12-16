@@ -29,6 +29,13 @@
     else
       cell.parentNode.className = "checkbox-cell";
   }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var sel = '#workflow_form td.checkbox-cell input[type="checkbox"]';
+    document.querySelectorAll(sel).forEach(function (input) {
+      input.addEventListener('click', function () { toggle_cell(this); });
+    });
+  });
 //-->
 </script>
 
@@ -68,7 +75,7 @@
               [% " checked" IF workflow.${status.id}.${new_status.id} %]"
               title="From [% status.name FILTER html %] to [% new_status.name FILTER html %]">
             <input type="checkbox" name="c_[% status.id %]_[% new_status.id %]"
-                   id="c_[% status.id %]_[% new_status.id %]" onclick="toggle_cell(this)"
+                   id="c_[% status.id %]_[% new_status.id %]"
               [% " checked='checked'" IF workflow.${status.id}.${new_status.id} %]>
           </td>
         [% ELSE %]

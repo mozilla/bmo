@@ -133,6 +133,10 @@ foreach my $action (qw(
   is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
 }
 
+# Bug 2097394: editworkflow.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'editworkflow_cgi'),
+  ENFORCE, 'editworkflow.cgi enforces');
+
 # show_bug.cgi is not in the allowlist, so every format except modal (which
 # passes report_only => 0 explicitly) must stay report-only. format=multiple
 # renders bug/show-multiple.html.tmpl, which still carries inline event

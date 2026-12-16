@@ -941,6 +941,9 @@ sub CSP_ENFORCE_CGI {
     showdependencygraph_cgi => 1,
     showdependencytree_cgi  => 1,
     summarize_time_cgi      => 1,
+
+    # Bug 2097394: editworkflow.cgi
+    editworkflow_cgi => 1,
   };
 }
 
