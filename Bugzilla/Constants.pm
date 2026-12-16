@@ -947,6 +947,9 @@ sub CSP_ENFORCE_CGI {
 
     # Bug 2097395: quips.cgi
     quips_cgi => 1,
+
+    # Bug 2097396: createaccount.cgi
+    createaccount_cgi => 1,
   };
 }
 
