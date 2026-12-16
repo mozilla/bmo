@@ -10,136 +10,59 @@ $(function() {
 
     // comment collapse/expand
 
-    const update_spinner = (spinner, expanded) => {
-        const str = spinner.data('strings');
+    /**
+     * Collapse or expand a change set. The content is hidden with CSS.
+     * @param {HTMLElement} changeSet - Change set element.
+     * @param {'hide' | 'show' | 'reset'} action - `reset` restores the initial state.
+     */
+    const toggleChange = (changeSet, action) => {
+        const { classList } = changeSet;
 
-        spinner.attr({
-            'aria-label': expanded ? str.collapse_label : str.expand_label,
-            'aria-expanded': expanded,
-        });
+        classList.toggle(
+            'is-collapsed',
+            action === 'reset' ? classList.contains('is-default-collapsed') : action === 'hide'
+        );
     };
 
-    function toggleChange(spinner, forced) {
-        var spinnerID = spinner.attr('id');
-        var id = spinnerID.substring(spinnerID.indexOf('-') + 1);
-
-        // non-comment toggle
-        if (spinnerID.substr(0, 1) == 'a') {
-            var changeSet = spinner.parents('.change-set');
-            if (forced == 'hide') {
-                changeSet.find('.activity').hide();
-                $('#ar-' + id).hide();
-                update_spinner(spinner, false);
-            }
-            else if (forced == 'show' || forced == 'reset') {
-                changeSet.find('.activity').show();
-                $('#ar-' + id).show();
-                update_spinner(spinner, true);
-            }
-            else {
-                changeSet.find('.activity').slideToggle('fast', function() {
-                    $('#ar-' + id).toggle();
-                    if (changeSet.find('.activity' + ':visible').length) {
-                        update_spinner(spinner, true);
-                    }
-                    else {
-                        update_spinner(spinner, false);
-                    }
-                });
-            }
-            return;
-        }
-
-        // find the "real spinner", which is the one on the non-default-collapsed block
-        var realSpinner = $('#cs-' + id);
-        var defaultCollapsed = realSpinner.data('ch');
-        if (defaultCollapsed === undefined) {
-            defaultCollapsed = spinner.attr('id').substring(0, 4) === 'ccs-';
-            realSpinner.data('ch', defaultCollapsed);
-        }
-        if (forced === 'reset') {
-            forced = defaultCollapsed ? 'hide' : 'show';
-        }
-
-        // comment toggle
-        if (forced === 'hide') {
-            if (defaultCollapsed) {
-                $('#ch-' + id).hide();
-                $('#cc-' + id).show();
-            }
-            $(`#ct-${id}, #cr-${id}, #cre-${id}, #ctag-${id}`).hide();
-            $(`#c${id}`).find('.activity, .attachment').hide();
-            update_spinner(realSpinner, false);
-        }
-        else if (forced == 'show') {
-            if (defaultCollapsed) {
-                $('#cc-' + id).hide();
-                $('#ch-' + id).show();
-            }
-            $(`#ct-${id}, #cr-${id}, #cre-${id}, #ctag-${id}`).show();
-            $(`#c${id}`).find('.activity, .attachment').show();
-            update_spinner(realSpinner, true);
-        }
-        else {
-            $(`#ct-${id}, #cre-${id}, #c${id} .attachment`).slideToggle('fast').promise().done(() => {
-                $('#c' + id).find('.activity').toggle();
-                if ($('#ct-' + id + ':visible').length) {
-                    $(`#cr-${id}, #ctag-${id}`).show();
-                    update_spinner(realSpinner, true);
-                    if (defaultCollapsed) {
-                        $('#cc-' + id).hide();
-                        $('#ch-' + id).show();
-                    }
-                }
-                else {
-                    $(`#cr-${id}, #ctag-${id}`).hide();
-                    update_spinner(realSpinner, false);
-                    if (defaultCollapsed) {
-                        $('#ch-' + id).hide();
-                        $('#cc-' + id).show();
-                    }
-                }
-            });
-        }
-    }
+    /**
+     * Collapse or expand all the change sets on the page.
+     * @param {'hide' | 'show' | 'reset'} action - See `toggleChange()`.
+     */
+    const toggleAllChanges = action => {
+        document.querySelectorAll('#main-inner .change-set').forEach(changeSet => {
+            toggleChange(changeSet, action);
+        });
+    };
 
     // Reference the form element’s jQuery object. We use event delegation so these still work after
     // dynamic HTML updates.
     const form = $('#changeform');
 
-    // individual comment toggles: logged-out users don’t have the form, so bind to `#main-inner`
-    $('#main-inner').on('click', '.change-spinner', function(event) {
+    // Expand an individual change set: logged-out users don’t have the form, so bind to `#main-inner`
+    $('#main-inner').on('click', '.expand-btn', function(event) {
         event.preventDefault();
-        toggleChange($(this));
+        const changeSet = this.closest('.change-set');
+        toggleChange(changeSet, 'show');
+        // The button is now hidden, so don’t lose the keyboard focus
+        changeSet.querySelector('.change-name a').focus({ preventScroll: true });
     });
 
     // view and tag menus
 
-    $('#view-reset')
-        .click(function() {
-            $('.change-spinner:visible').each(function() {
-                toggleChange($(this), 'reset');
-            });
-        });
-
-    $('#view-collapse-all')
-        .click(function() {
-            $('.change-spinner:visible').each(function() {
-                toggleChange($(this), 'hide');
-            });
-        });
-
-    $('#view-expand-all')
-        .click(function() {
-            $('.change-spinner:visible').each(function() {
-                toggleChange($(this), 'show');
-            });
-        });
+    $('#view-reset').click(() => toggleAllChanges('reset'));
+    $('#view-collapse-all').click(() => toggleAllChanges('hide'));
+    $('#view-expand-all').click(() => toggleAllChanges('show'));
 
     $('#view-comments-only')
         .click(function() {
-            $('.change-spinner:visible').each(function() {
-                toggleChange($(this), this.id.substr(0, 3) === 'cs-' ? 'show' : 'hide');
+            document.querySelectorAll('#main-inner .change-set').forEach(changeSet => {
+                if (!changeSet.querySelector('.comment')) {
+                    toggleChange(changeSet, 'hide');
+                }
+                // Leave comments hidden by default, e.g. spam, as they are
+                else if (!changeSet.matches('.is-default-collapsed')) {
+                    toggleChange(changeSet, 'show');
+                }
             });
         });
 
@@ -152,7 +75,7 @@ $(function() {
                 that.text('Show Treeherder Comments');
                 userids.forEach((id) => {
                     $('.ca-' + id).each(function() {
-                        toggleChange($(this).find('.default-collapsed .change-spinner').first(), 'hide');
+                        toggleChange(this, 'hide');
                     });
                 });
             }
@@ -161,14 +84,15 @@ $(function() {
                 that.text('Hide Treeherder Comments');
                 userids.forEach((id) => {
                     $('.ca-' + id).each(function() {
-                        toggleChange($(this).find('.default-collapsed .change-spinner').first(), 'show');
+                        toggleChange(this, 'show');
                     });
                 });
             }
         });
 
     function updateTagsMenu() {
-        var tags = [];
+        // No prototype, because a tag can have the same name as a built-in property
+        const tags = Object.create(null);
         $('.comment-tags').each(function() {
             $.each(tagsFromDom($(this)), function() {
                 var tag = this.toLowerCase();
@@ -207,25 +131,22 @@ $(function() {
         $('a[data-comment-tag]').each(function() {
             $(this).click(function() {
                 var $that = $(this);
-                var tag = $that.data('comment-tag');
+                var tag = $that.attr('data-comment-tag');
                 if (tag === '') {
-                    $('.change-spinner:visible').each(function() {
-                        toggleChange($(this), 'reset');
-                    });
+                    toggleAllChanges('reset');
                     return;
                 }
-                var firstComment = false;
-                $('.change-spinner:visible').each(function() {
-                    var $that = $(this);
-                    var commentTags = tagsFromDom($that.parents('.comment').find('.comment-tags'));
-                    var hasTag = $.inArrayIn(tag, commentTags) >= 0;
-                    toggleChange($that, hasTag ? 'show' : 'hide');
+                var firstComment = null;
+                document.querySelectorAll('#main-inner .change-set').forEach(changeSet => {
+                    const commentTags = tagsFromDom($(changeSet).find('.comment-tags'));
+                    const hasTag = $.inArrayIn(tag, commentTags) >= 0;
+                    toggleChange(changeSet, hasTag ? 'show' : 'hide');
                     if (hasTag && !firstComment) {
-                        firstComment = $that;
+                        firstComment = changeSet;
                     }
                 });
                 if (firstComment)
-                    $.scrollTo(firstComment);
+                    $.scrollTo($(firstComment));
             });
         });
     }
@@ -253,7 +174,7 @@ $(function() {
         var commentNo = comment.data('no');
         var commentID = comment.data('id');
         var tagNode = that.parent('.comment-tag');
-        var deleteTag = tagNode.data('tag');
+        var deleteTag = tagNode.attr('data-tag');
 
         // update ui
         tagNode.remove();
@@ -274,10 +195,11 @@ $(function() {
 
     form.on('click', '.comment-tag a.remove', deleteTag);
 
+    // Don’t use `data()` to read tags, because it converts a tag like `404` to a number
     function tagsFromDom(commentTagsDiv) {
         return commentTagsDiv
             .find('.comment-tag')
-            .map(function() {return $(this).data('tag');})
+            .map(function() {return $(this).attr('data-tag');})
             .toArray();
     }
 
@@ -286,7 +208,6 @@ $(function() {
         var root = $('#ctag-' + commentNo + ' .comment-tags');
         root.find('.comment-tag').remove();
         root.append($(html));
-        root.find('.comment-tag .remove').click(deleteTag);
         $('#ctag-' + commentNo + ' .comment-tags').append($('#ctag-error'));
     }
 
@@ -295,10 +216,12 @@ $(function() {
     const refreshTags = async (commentNo, commentID) => {
         cancelRefresh();
 
-        try {
-            abort_controller = new AbortController();
+        const controller = new AbortController();
+        const { signal } = controller;
 
-            const { signal } = abort_controller;
+        abort_controller = controller;
+
+        try {
             var result = await Bugzilla.API.get(
                 `bug_modal/comment_tags/${commentID}`,
                 {}, { signal }
@@ -309,7 +232,10 @@ $(function() {
                 taggingError(commentNo, message);
             }
         } finally {
-            abort_controller = undefined;
+            // Another refresh may have started after this one was aborted
+            if (abort_controller === controller) {
+                abort_controller = undefined;
+            }
         }
     }
 
@@ -427,10 +353,11 @@ $(function() {
             var commentNo = that.data('no');
             var commentID = that.data('id');
             var ctag = $('#ctag');
+            const changeSet = this.closest('.change-set');
             $('#ctag-error').hide();
 
-            // toggle -> hide
-            if (ctag.data('commentNo') === commentNo) {
+            // toggle -> hide, unless the tagging ui is hidden along with the collapsed comment
+            if (ctag.data('commentNo') === commentNo && !changeSet.matches('.is-collapsed')) {
                 ctag.hide().data('commentNo', '');
                 window.focus();
                 return;
@@ -442,9 +369,7 @@ $(function() {
             refreshTags(commentNo, commentID);
 
             // expand collapsed comments
-            if ($('#ct-' + commentNo + ':visible').length === 0) {
-                $('#cs-' + commentNo + ', #ccs-' + commentNo).click();
-            }
+            toggleChange(changeSet, 'show');
 
             // move, show, and focus tagging ui
             ctag.prependTo('#ctag-' + commentNo + ' .comment-tags').show();
@@ -455,8 +380,92 @@ $(function() {
             $('#' + $(this).data('for')).hide();
         });
 
+    /**
+     * Show the comment actions when the comment header is long-pressed on a touchscreen, where they
+     * cannot be revealed with a mouse hover. A mouse or stylus also needs a long press if the device
+     * doesn’t support hover, e.g. a tablet.
+     */
+    const initLongPress = () => {
+        const DURATION = 500;
+        const MOVE_TOLERANCE = 10;
+        const CLICK_DELAY = 400;
+        const main = document.querySelector('#main-inner');
+        const canHover = window.matchMedia('(hover: hover)');
+        let timer;
+        let resetTimer;
+        let pressedOutside = false;
+        let origin;
+        let activeChangeSet;
+
+        const cancel = () => window.clearTimeout(timer);
+
+        const hideActions = () => {
+            activeChangeSet?.classList.remove('show-actions');
+            activeChangeSet = undefined;
+        };
+
+        document.addEventListener('pointerdown', event => {
+            const { target, pointerType, isPrimary, button, clientX, clientY } = event;
+
+            cancel();
+            window.clearTimeout(resetTimer);
+            pressedOutside = !target.closest('.comment-actions');
+
+            if (pressedOutside) {
+                hideActions();
+            }
+
+            const head = target.closest('#main-inner .change-head-main');
+
+            // Links have a native context menu, and form controls have their own behavior
+            if (
+                !isPrimary || button !== 0 || (pointerType !== 'touch' && canHover.matches) ||
+                !head?.querySelector('.comment-actions') || target.closest('a, button, input, label')
+            ) {
+                return;
+            }
+
+            origin = { clientX, clientY };
+            timer = window.setTimeout(() => {
+                activeChangeSet = head.closest('.change-set');
+                activeChangeSet.classList.add('show-actions');
+            }, DURATION);
+        });
+
+        document.addEventListener('pointermove', ({ clientX, clientY }) => {
+            if (origin && Math.hypot(clientX - origin.clientX, clientY - origin.clientY) > MOVE_TOLERANCE) {
+                cancel();
+            }
+        });
+
+        // `pointercancel` is fired when the user starts scrolling
+        ['pointerup', 'pointercancel'].forEach(type => {
+            document.addEventListener(type, () => {
+                cancel();
+                // The click event, if any, comes right after this
+                resetTimer = window.setTimeout(() => { pressedOutside = false; }, CLICK_DELAY);
+            });
+        });
+
+        // The actions can appear under the finger, so ignore a click unless it was pressed on them.
+        // `detail` is 0 if the click was made with the keyboard or a script.
+        main.addEventListener('click', event => {
+            if (pressedOutside && event.detail > 0 && event.target.closest('.comment-actions')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, { capture: true });
+
+        main.addEventListener('click', ({ target }) => {
+            if (target.closest('.comment-actions button')) {
+                hideActions();
+            }
+        });
+    };
+
     updateTagsMenu();
     initReactions();
+    initLongPress();
 });
 
 /**

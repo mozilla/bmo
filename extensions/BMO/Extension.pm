@@ -80,6 +80,7 @@ BEGIN {
   *Bugzilla::Bug::has_current_patch              = \&_bug_has_current_patch;
   *Bugzilla::Bug::missing_sec_approval           = \&_bug_missing_sec_approval;
   *Bugzilla::User::can_triage                    = \&_user_can_triage;
+  *Bugzilla::User::is_bot                        = \&_user_is_bot;
   *Bugzilla::Product::default_security_group     = \&_default_security_group;
   *Bugzilla::Product::default_security_group_obj = \&_default_security_group_obj;
   *Bugzilla::Product::group_always_settable      = \&_group_always_settable;
@@ -991,6 +992,9 @@ sub _bug_missing_sec_approval {
 }
 
 sub _user_can_triage { $_[0]->in_group('can_triage_bugs') }
+
+# Bot accounts are registered with an address on one of the reserved domains.
+sub _user_is_bot { $_[0]->login =~ BOT_LOGIN_RE ? 1 : 0 }
 
 sub _product_default_platform_id { $_[0]->{default_platform_id} }
 sub _product_default_op_sys_id   { $_[0]->{default_op_sys_id} }

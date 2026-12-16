@@ -15,6 +15,7 @@ use base qw(Exporter);
 our @EXPORT = qw(
   REQUEST_MAX_ATTACH_LINES
   DEV_ENGAGE_DISCUSS_NEEDINFO
+  BOT_LOGIN_RE
 );
 
 # Maximum attachment size in lines that will be sent with a
@@ -26,5 +27,8 @@ use constant REQUEST_MAX_ATTACH_LINES => 1000;
 use constant DEV_ENGAGE_DISCUSS_NEEDINFO => qw(
   spersing@mozilla.com
 );
+
+# Login names of bot accounts, which use an address on a reserved domain
+use constant BOT_LOGIN_RE => qr/\@(?:bmo|bots|bugs|mozilla)\.tld$/i;
 
 1;

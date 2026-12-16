@@ -1948,6 +1948,21 @@ div.user_match {
   display: none;
 }
 
+/* User labels in the comment header, e.g. Reporter and Bot */
+.user-role {
+  border: 1px solid var(--tertiary-label-color);
+  border-radius: 40px;
+  padding: 1px 4px;
+  color: var(--secondary-label-color);
+  font-size: var(--font-size-x-small);
+  white-space: nowrap;
+}
+
+.user-role.new-user {
+  border-color: var(--positive-message-foreground-color);
+  color: var(--positive-message-foreground-color);
+}
+
 #changeform hr {
   display: none;
 }

@@ -285,7 +285,11 @@ Bugzilla.InlineCommentEditor = class InlineCommentEditor extends Bugzilla.Commen
    */
   finish() {
     this.toggleCommentActionButtons(false);
-    this.$editButton.focus();
+    // The focus keeps the floating comment actions open over the header on touchscreens
+    const $focusTarget = window.matchMedia('(hover: none)').matches
+      ? this.$changeSet.querySelector('.change-name a')
+      : this.$editButton;
+    $focusTarget.focus();
     this.$commentBody.hidden = false;
     this.$outer.remove();
   }
