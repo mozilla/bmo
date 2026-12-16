@@ -950,6 +950,9 @@ sub CSP_ENFORCE_CGI {
 
     # Bug 2097396: createaccount.cgi
     createaccount_cgi => 1,
+
+    # Bug 2097397: editusers.cgi
+    editusers_cgi => 1,
   };
 }
 
