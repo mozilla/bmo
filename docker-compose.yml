@@ -27,6 +27,7 @@ services:
       - BMO_ses_username=ses@mozilla.bugs
       - BMO_ses_password=password123456789!
       - BMO_size_limit=2000000
+      - BMO_webhook_key_secret=WebhookKeySecretForLocalTestingOnly
       - BMO_urlbase=http://localhost:8000/
       - BUGZILLA_ALLOW_INSECURE_HTTP=1
       - BZ_ANSWERS_FILE=/app/conf/checksetup_answers.txt

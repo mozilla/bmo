@@ -56,12 +56,10 @@ sub get_login_info {
   }
 
   if ($api_key_text) {
-    my $api_key   = Bugzilla::User::APIKey->new({name => $api_key_text});
+    my $api_key   = Bugzilla::User::APIKey->new_from_key($api_key_text);
     my $remote_ip = remote_ip();
 
-    if (!$api_key or $api_key->api_key ne $api_key_text) {
-
-      # The second part checks the correct capitalization. Silly MySQL
+    if (!$api_key) {
       Bugzilla->check_rate_limit('api_key_mismatch');
       ThrowUserError("api_key_not_valid");
     }

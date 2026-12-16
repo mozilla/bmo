@@ -26,13 +26,14 @@ Github link and be automatically redirected to the pull request.
   has access to.
 - Log in as the bot account and go to Preferences \> API Keys.
 - Create a new API key with a descriptive label (e.g.
-  `github-webhook-mozilla-bteam-bmo`). Copy the key value — it will only be
-  shown once.
+  `github-webhook-mozilla-bteam-bmo`) and tick "Use this key for GitHub
+  webhooks". Copy the webhook secret the page shows: it will only be shown
+  once.
 
 > [!WARNING]
-> This API key also grants full access to the Bugzilla REST API as the bot
-> account. Treat it as a credential: store it only in the GitHub webhook secret
-> field and never share it.
+> The webhook secret lets anyone sign webhooks as the bot account, though not
+> call the REST API. Treat it as a credential: store it only in the GitHub
+> webhook secret field and never share it.
 
 - From the repository main page, click on the Settings tab.
 - Click on Webhooks from the left side menu.
@@ -40,7 +41,7 @@ Github link and be automatically redirected to the pull request.
 - For the payload url, enter
   `https://bugzilla.mozilla.org/rest/github/pull_request`.
 - Choose `application/json` for the content type.
-- Enter the Bugzilla API key you created above as the webhook secret.
+- Enter the webhook secret you copied above.
 - Make sure Enable SSL is turned on.
 - Select "Let me select individual events" and only enable changes for "Pull
   Requests".
@@ -62,6 +63,10 @@ Github link and be automatically redirected to the pull request.
 > any other bot's webhook. Every authenticated webhook action is logged with,
 > and the resulting bug comment attributes, the bot account whose key signed the
 > request, so misuse of a leaked key is traceable.
+>
+> A webhook set up with an API key itself as its secret still works for now,
+> but will stop working in a later release: create a webhook key and enter its
+> secret on GitHub instead.
 
 > [!NOTE]
 > Past pull requests will not automatically get a link created in the bug. New
@@ -168,13 +173,14 @@ status flag may be set to FIXED.
   confidential bugs.
 - Log in as the bot account and go to Preferences \> API Keys.
 - Create a new API key with a descriptive label (e.g.
-  `github-webhook-mozilla-bteam-bmo-push`). Copy the key value — it will only
-  be shown once.
+  `github-webhook-mozilla-bteam-bmo-push`) and tick "Use this key for GitHub
+  webhooks". Copy the webhook secret the page shows: it will only be shown
+  once.
 
 > [!WARNING]
-> This API key also grants full access to the Bugzilla REST API as the bot
-> account. Treat it as a credential: store it only in the GitHub webhook secret
-> field and never share it.
+> The webhook secret lets anyone sign webhooks as the bot account, though not
+> call the REST API. Treat it as a credential: store it only in the GitHub
+> webhook secret field and never share it.
 
 - From the repository main page, click on the Settings tab.
 - Click on Webhooks from the left side menu.
@@ -183,7 +189,7 @@ status flag may be set to FIXED.
   `https://bugzilla.mozilla.org/rest/github/push_comment`.
 - Add `?no-qe-verify=1` to the URL if you do not want the `qe-verify` flag set.
 - Choose `application/json` for the content type.
-- Enter the Bugzilla API key you created above as the webhook secret.
+- Enter the webhook secret you copied above.
 - Make sure Enable SSL is turned on.
 - Select "Let me select individual events" and only enable changes for
   "Pushes".
@@ -204,6 +210,10 @@ status flag may be set to FIXED.
 > any other bot's webhook. Every authenticated webhook action is logged with,
 > and the resulting bug comment attributes, the bot account whose key signed the
 > request, so misuse of a leaked key is traceable.
+>
+> A webhook set up with an API key itself as its secret still works for now,
+> but will stop working in a later release: create a webhook key and enter its
+> secret on GitHub instead.
 
 > [!NOTE]
 > The legacy global `github_pr_signature_secret` parameter identifies no bot

@@ -9,7 +9,10 @@
 [%# INTERFACE:
   # api_keys: array. Array of api keys this user has.
   # any_revoked: boolean. True is any keys have been revoked.
+  # new_key: object. The API key just created, if any.
   #%]
+
+[% webhook_bot = user.in_group('github-webhook-bot') %]
 
 <p>
   API keys are used to authenticate WebService API calls. You can create more than
@@ -21,6 +24,19 @@
   <a href="[% docs_urlbase FILTER html %]api/core/v1/general.md#authentication">
     here</a>.
 </p>
+
+[% IF new_key.webhook %]
+  <p class="criticalmessages">
+    The GitHub webhook secret of your new key is
+    <code>[% new_key.webhook_secret FILTER html %]</code>.
+    Copy it now: it will not be shown again.
+  </p>
+[% ELSIF new_key %]
+  <p class="criticalmessages">
+    Your new API key is <code>[% new_key.api_key FILTER html %]</code>.
+    Copy it now: it will not be shown again.
+  </p>
+[% END %]
 
 <h3>Existing API keys</h3>
 
@@ -43,7 +59,11 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
   [% FOREACH api_key IN api_keys %]
     <tr[% IF api_key.revoked %] class="apikey_revoked bz_tui_hidden" style="display:none"[% END %]>
       <td>
-        [% api_key.api_key FILTER html %]
+        [% IF api_key.webhook %]
+          <i>GitHub webhook key</i>
+        [% ELSE %]
+          [% api_key.api_key_prefix FILTER html %]&hellip;
+        [% END %]
       </td>
       <td>
         <input name="description_[% api_key.id FILTER html %]"
@@ -64,7 +84,8 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
       <input type="checkbox" value="1"
           name="sticky_[% api_key.id FILTER html %]"
           id="sticky_[% api_key.id FILTER html %]"
-        [% IF api_key.sticky %] checked="checked" disabled="disabled" [% END %]>
+        [% IF api_key.sticky %] checked="checked" [% END %]
+        [% IF api_key.sticky || api_key.webhook %] disabled="disabled" [% END %]>
       </td>
       <td class="center">
         <input type="checkbox" value="1"
@@ -99,6 +120,14 @@ generated for you.</p>
   <label for="new_key">
     Generate a new API key with optional description</label>
   <input name="new_description" id="new_description">
+  [%# Without webhook_key_secret, a webhook key cannot be created. %]
+  [% IF webhook_bot && Bugzilla.localconfig.webhook_key_secret %]
+    <br>
+    <input type="checkbox" name="new_key_webhook" id="new_key_webhook">
+    <label for="new_key_webhook">
+      Use this key for GitHub webhooks: it signs webhooks only, not REST API
+      requests, and cannot be made sticky</label>
+  [% END %]
   [% INCLUDE "mfa/protected.html.tmpl" %]
 </p>
 
