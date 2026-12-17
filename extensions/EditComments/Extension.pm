@@ -19,6 +19,7 @@ use Bugzilla::Util;
 use Bugzilla::Error;
 use Bugzilla::Config::Common;
 use Bugzilla::Config::GroupSecurity;
+use Bugzilla::API::V1::Util qw(require_api_key_scope);
 
 our $VERSION = '1.0';
 
@@ -301,6 +302,9 @@ sub bug_end_of_update {
 
     my $new_comment = $comment_obj->_check_thetext($params->{$param});
     next if $comment_obj->body eq $new_comment;
+
+    # An API request that changes a bug gets here too.
+    require_api_key_scope('comment.write');
 
     # edit_comments_admins_group members can hide comment revisions where needed
     my $is_hidden

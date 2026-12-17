@@ -21,11 +21,16 @@ BEGIN {
 
 use Bugzilla::Test::MockLocalconfig (urlbase => 'http://bmo.test');
 use Bugzilla::Test::MockDB;
-use Bugzilla::Test::MockParams (usebugaliases => 1);
+use Bugzilla::Test::MockParams (
+  usebugaliases       => 1,
+  edit_comments_group => 'editbugs'
+);
 use Bugzilla::Test::Util qw(create_bug create_user);
 
 use Bugzilla::Bug;
+use Bugzilla::Constants;
 use Bugzilla::Config qw(SetParam write_params);
+use Bugzilla::Group;
 use Bugzilla::User;
 use Bugzilla::User::APIKey;
 
@@ -44,8 +49,21 @@ my $id            = $bug->id;
 my $user          = create_user('scoped@bmo.test',  '*');
 my $pulsebot_user = create_user('pulsebot@bmo.tld', '*');
 
+# Can edit comments and see the members of editbugs.
+my $editor = create_user('editor@bmo.test', '*');
+my $group  = Bugzilla::Group->new({name => 'editbugs'});
+Bugzilla->dbh->do(
+  'INSERT INTO user_group_map (user_id, group_id, isbless, grant_type)
+   VALUES (?, ?, ?, ?)', undef, $editor->id, $group->id, $_, GRANT_DIRECT
+) foreach 0, 1;
+
 sub key {
   Bugzilla::User::APIKey->create({user_id => $user->id, scopes => [@_]})->api_key;
+}
+
+sub editor_key {
+  Bugzilla::User::APIKey->create({user_id => $editor->id, scopes => [@_]})
+    ->api_key;
 }
 
 my $t = Test::Mojo->new('Bugzilla::App');
@@ -177,6 +195,26 @@ write_params();
 refused(get => "/rest/phabbugz/bug_revisions/$id", $read, 'attachment.read');
 SetParam('phabricator_enabled', 0);
 write_params();
+
+my $edit = {"edit_comment_textarea_$first" => 'Rewritten'};
+refused(
+  put => "/rest/bug/$id",
+  editor_key('bug.write'), 'comment.write', json => $edit
+);
+isnt(Bugzilla::Bug->new($id)->comments->[0]->body,
+  'Rewritten', 'the comment is not edited');
+allowed(
+  put => "/rest/bug/$id",
+  editor_key(qw(bug.write comment.write)), json => $edit
+);
+is(Bugzilla::Bug->new($id)->comments->[0]->body,
+  'Rewritten', 'comment.write allows it');
+
+my $members = '/rest/group/editbugs?membership=1';
+allowed(get => '/rest/group/editbugs', editor_key('group.read'));
+refused(get => $members, editor_key('group.read'), 'user.read');
+allowed(get => $members, editor_key(qw(group.read user.read)));
+$t->json_has('/groups/0/membership/0/name');
 
 my $product = key('product.read');
 refused(get => "/rest/review/suggestions$_?bug_id=$id", $product, 'bug.read')
