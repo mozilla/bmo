@@ -116,6 +116,10 @@ $t->content_like(qr/bug\.read, bug\.alias/, 'and the page lists them');
 
 is(create_key()->scopes, [], 'a key with none ticked has no scope');
 
+is(create_key(qw(* bug.read))->scopes,
+  ['*'], 'full access needs no other scope');
+$t->content_like(qr/Full access/, 'and the page says it');
+
 # With MFA, the scopes wait in the verification token until the code is given.
 my $login = {Cookie => $mfa_cookie};
 $t->get_ok('/userprefs.cgi?tab=apikey' => $login)->status_is(200);

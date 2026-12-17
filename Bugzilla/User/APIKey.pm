@@ -238,6 +238,9 @@ sub _check_scopes {
     ThrowUserError('api_key_scope_invalid', {scope => $scope})
       unless defined $scope && $valid->{$scope};
   }
+
+  # Full access already gives every scope.
+  return encode_json(['*']) if any { $_ eq '*' } @$scopes;
   return encode_json([uniq @$scopes]);
 }
 

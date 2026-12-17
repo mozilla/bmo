@@ -150,6 +150,12 @@ generated for you.</p>
   access. Write access does not include read access.
 </p>
 <ul class="apikey-scopes">
+  <li>
+    <input type="checkbox" name="new_scope" value="*" id="new_scope_all">
+    <label for="new_scope_all">
+      <b>Full access</b>: everything your account can do, also what no scope
+      below covers. Any scope selected with it is ignored.</label>
+  </li>
   [% FOREACH scope IN available_scopes %]
     <li>
       <input type="checkbox" name="new_scope" value="[% scope.name FILTER html %]"
