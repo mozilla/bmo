@@ -72,7 +72,9 @@ Bugzilla::Hook::process('bug_user_match_fields',
 Bugzilla::User::match_field($user_match_fields);
 
 if (defined $cgi->param('maketemplate')) {
-  $vars->{'url'}        = $cgi->canonicalize_query('token');
+  # A bookmarked template must not keep sending bugs to a local tool's
+  # one-off creation_callback.
+  $vars->{'url'}        = $cgi->canonicalize_query('token', 'creation_callback');
   $vars->{'short_desc'} = $cgi->param('short_desc');
 
   print $cgi->header();
@@ -285,6 +287,15 @@ foreach my $ref_bug_id (uniq @{$bug->{see_also_changes} || []}) {
 $C->flash(last_sent_changes => \@all_mail_results);
 
 my $redirect_url = Bugzilla->localconfig->urlbase . "show_bug.cgi?id=$id";
+
+# If a local tool opened the form with a creation_callback, send the browser
+# there with the bug ID instead. The tool is expected to redirect on to the
+# bug. Only loopback URLs are accepted, so this is not an open redirect.
+if (my $callback
+  = loopback_callback_url(scalar $cgi->param('creation_callback')))
+{
+  $redirect_url = "$callback?bug_id=$id";
+}
 $C->redirect_to($redirect_url);
 
 1;

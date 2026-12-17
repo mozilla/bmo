@@ -29,6 +29,10 @@ use Bugzilla::Extension::TrackingFlags::Flag::Visibility;
 
 use constant DB_TABLE => 'tracking_flags';
 
+# Names are interpolated into SQL as identifiers by Bugzilla::Search, so
+# apply the same restriction as core custom fields.
+use constant NAME_REGEX => qr/^cf_\w+$/a;
+
 use constant DB_COLUMNS => qw(
   id
   field_id
@@ -85,7 +89,45 @@ sub new {
     return $cache->{'tracking_flags'}->{$param};
   }
 
+  # Lookups by name: reuse a flag already loaded in this request (get_all
+  # loads all of them) instead of running a query for every lookup.
+  if ( ref $param eq 'HASH'
+    && defined $param->{name}
+    && !defined $param->{id}
+    && !exists $param->{condition}
+    && exists $cache->{'tracking_flags'})
+  {
+    my $flag = _cached_flag_by_name($cache, $param->{name});
+    return $flag if $flag;
+  }
+
   return $class->SUPER::new($param);
+}
+
+# Returns the flag named $name from the request cache, or undef if it is not
+# there. The cache can be partial, so callers must fall back to the database.
+sub _cached_flag_by_name {
+  my ($cache, $name) = @_;
+  my $flags = $cache->{'tracking_flags'};
+  my $index = $cache->{'tracking_flags_by_name'};
+
+  # Rebuild the name index if the cache was replaced or flags were added or
+  # removed since it was built.
+  if (!$index || $index->{flags} != $flags || $index->{count} != keys %$flags) {
+    $index = $cache->{'tracking_flags_by_name'} = {
+      flags   => $flags,
+      count   => scalar keys %$flags,
+      by_name => {map { lc($_->name) => $_ } values %$flags},
+    };
+  }
+
+  my $flag = $index->{by_name}{lc $name} // return undef;
+
+  # update() and remove_from_db() change the cache in place, so only trust the
+  # index if the flag is still cached under its id and still has this name.
+  my $current = $flags->{$flag->flag_id} // return undef;
+  return undef unless $current == $flag && lc($flag->name) eq lc($name);
+  return $flag;
 }
 
 sub new_from_hash {
@@ -273,8 +315,7 @@ sub preload_all_the_things {
   return unless @flag_ids;
 
   # Preload values
-  my $value_objects = Bugzilla::Extension::TrackingFlags::Flag::Value->match(
-    {tracking_flag_id => \@flag_ids});
+  my $value_objects = _values_for_flag_ids(\@flag_ids);
 
   # Now populate the tracking flags with this set of value objects.
   foreach my $obj (@$value_objects) {
@@ -319,6 +360,32 @@ sub preload_all_the_things {
   @$flags = values %flag_hash;
 }
 
+# Return value objects for the given tracking flag ids.
+#
+# The whole tracking_flags_values table is small and changes rarely, so it is
+# read once per request (Flag::Value is IS_CONFIG, so the unfiltered select is
+# served from memcached as well) and sliced in perl.  Querying per call meant a
+# query returning roughly half the table for every Flag->match, which happens
+# once per bug whenever custom fields are collected - see the
+# active_custom_fields call in Bugzilla::Bug::to_hash.
+sub _values_for_flag_ids {
+  my ($flag_ids) = @_;
+  my $rows = Bugzilla->request_cache->{tracking_flags_value_rows} ||= do {
+    my %by_flag_id;
+    foreach my $value (Bugzilla::Extension::TrackingFlags::Flag::Value->get_all) {
+      push @{$by_flag_id{$value->tracking_flag_id}}, {%$value};
+    }
+    \%by_flag_id;
+  };
+
+  # Callers store a back-reference to their own flag object on each value, so
+  # fresh objects are returned rather than the cached rows themselves.
+  return [
+    map { Bugzilla::Extension::TrackingFlags::Flag::Value->new_from_hash({%$_}) }
+    map { @{$rows->{$_} || []} } @$flag_ids
+  ];
+}
+
 ###############################
 ####      Validators       ####
 ###############################
@@ -327,6 +394,8 @@ sub _check_name {
   my ($invocant, $name) = @_;
   $name = trim($name);
   $name || ThrowCodeError('param_required', {param => 'name'});
+
+  $name =~ NAME_REGEX || ThrowUserError('field_invalid_name', {name => $name});
   return $name;
 }
 

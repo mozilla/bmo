@@ -17,6 +17,7 @@ use Try::Tiny;
 
 use Bugzilla::Constants;
 use Bugzilla::Logging;
+use Bugzilla::API::V1::Util qw(set_rest_cors_headers);
 
 use constant SUPPORTED_VERSIONS => qw(V1);
 
@@ -30,38 +31,17 @@ sub setup_routes {
   $r->namespaces($namespaces);
 
   # Backwards compat with /api/user/profile which Phabricator requires
-  $r->under(
-    '/api' => sub {
-      my ($c) = @_;
-      _insert_rest_headers($c);
-      Bugzilla->usage_mode(USAGE_MODE_REST);
-    }
-  )->get('/user/profile')->to('V1::User#user_profile');
+  $r->under('/api' => \&_prepare_rest_request)
+    ->get('/user/profile')->to('V1::User#user_profile');
 
   # Other backwards compat routes
-  $r->under(
-    '/latest' => sub {
-      my ($c) = @_;
-      _insert_rest_headers($c);
-      Bugzilla->usage_mode(USAGE_MODE_REST);
-    }
-  )->get('/configuration')->to('V1::Configuration#configuration');
-  $r->under(
-    '/bzapi' => sub {
-      my ($c) = @_;
-      _insert_rest_headers($c);
-      Bugzilla->usage_mode(USAGE_MODE_REST);
-    }
-  )->get('/configuration')->to('V1::Configuration#configuration');
+  $r->under('/latest' => \&_prepare_rest_request)
+    ->get('/configuration')->to('V1::Configuration#configuration');
+  $r->under('/bzapi' => \&_prepare_rest_request)
+    ->get('/configuration')->to('V1::Configuration#configuration');
 
   # Set the usage mode for all routes under /rest
-  my $rest_routes = $r->under(
-    '/rest' => sub {
-      my ($c) = @_;
-      _insert_rest_headers($c);
-      Bugzilla->usage_mode(USAGE_MODE_REST);
-    }
-  );
+  my $rest_routes = $r->under('/rest' => \&_prepare_rest_request);
 
   # Standard API support
   foreach my $version (SUPPORTED_VERSIONS) {
@@ -87,16 +67,39 @@ sub setup_routes {
       }
     }
   }
+
+  # Any other path under /rest (or the old /rest.cgi) is not a resource.
+  # Registered last so every API route above matches first.
+  foreach
+    my $base ($rest_routes, $r->under('/rest.cgi' => \&_prepare_rest_request))
+  {
+    $base->any('/*resource' => {resource => ''})->to(cb => \&_invalid_resource);
+  }
+}
+
+sub _invalid_resource {
+  my ($c) = @_;
+  Bugzilla->usage_mode(USAGE_MODE_MOJO_REST);
+  return $c->user_error('rest_invalid_resource',
+    {path => '/' . $c->stash('resource'), method => $c->req->method});
+}
+
+sub _prepare_rest_request {
+  my ($c) = @_;
+  _insert_rest_headers($c);
+  $c->stash->{request_limit_format} = 'rest';
+  Bugzilla->usage_mode(USAGE_MODE_REST);
+  return 1;
 }
 
 sub _load_api_module {
   my ($routes, $module) = @_;
   try {
     require_module($module);
-    my $controller = $module->new;
-    if ($controller->can('setup_routes')) {
-      $controller->setup_routes($routes);
-    }
+
+    # Helper modules such as Bugzilla::API::V1::Util live in the same
+    # namespace but are not controllers: nothing to instantiate or route.
+    $module->new->setup_routes($routes) if $module->can('setup_routes');
   }
   catch {
     WARN("$module could not be loaded: $_");
@@ -105,15 +108,9 @@ sub _load_api_module {
 
 sub _insert_rest_headers {
   my ($c) = @_;
-
-  # Access Control
   my @allowed_headers
     = qw(accept authorization content-type origin user-agent x-bugzilla-api-key x-requested-with);
-  $c->res->headers->header('Access-Control-Allow-Origin' => '*');
-  $c->res->headers->header(
-    'Access-Control-Allow-Headers' => join ', ',
-    @allowed_headers
-  );
+  set_rest_cors_headers($c->res->headers, \@allowed_headers);
 }
 
 1;

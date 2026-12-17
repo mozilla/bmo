@@ -39,6 +39,7 @@ use base qw(Exporter);
   url_quote
   random_string
   generate_payload_signature
+  github_webhook_secret
 
   log_in
   logout
@@ -48,6 +49,7 @@ use base qw(Exporter);
   edit_bug_and_return
   get_config
   go_to_bug
+  expand_all_modules
   go_to_home
   go_to_admin
   edit_product
@@ -58,6 +60,7 @@ use base qw(Exporter);
 
   get_selenium
   check_page_load
+  wait_for_js
 
   WAIT_TIME
   CHROME_MODE
@@ -100,6 +103,22 @@ sub url_quote {
 # https://docs.github.com/en/developers/webhooks-and-events/webhooks/securing-your-webhooks
 sub generate_payload_signature {
   return 'sha256=' . hmac_sha256_hex(encode_json($_[1]), $_[0]);
+}
+
+# The webhook secret of the github-automation account's webhook key.
+sub github_webhook_secret {
+  require Bugzilla::User;
+  require Bugzilla::User::APIKey;
+  my $user = Bugzilla::User->check(
+    {name => get_config()->{github_automation_user_login}});
+  my ($key) = @{Bugzilla::User::APIKey->match(
+      {user_id => $user->id, webhook => 1, revoked => 0}
+    )
+  };
+  die
+    "no webhook key for the GitHub automation user: is BMO_webhook_key_secret set?\n"
+    unless $key;
+  return $key->webhook_secret;
 }
 
 ###################
@@ -296,12 +315,48 @@ sub go_to_bug {
   $sel->title_like(qr/^$bug_id /, $bug_title);
   sleep(1); # FIXME: Sometimes we try to click edit bug before it is ready so wait a second
   $sel->click_ok('mode-btn-readonly', 'Click Edit Bug') if !$no_edit;
-  $sel->click_ok('action-menu-btn', 'Expand action menu');
-  $sel->click_ok('action-expand-all', 'Expand all modal panels');
+  expand_all_modules($sel);
 
   # Remove the blue New Changes link because the sticky banner causes a click interception issue in
   # Selenium that cannot be reproduced in real browser environments
   $sel->driver->execute_script('document.querySelector(\'.new-changes-link\')?.remove();');
+}
+
+# Expand all bug modal panels via the action menu and wait for the slide
+# animation to finish.
+sub expand_all_modules {
+  my ($sel) = @_;
+
+  $sel->click_ok('action-menu-btn',   'Expand action menu');
+  $sel->click_ok('action-expand-all', 'Expand all modal panels');
+
+  # Expanding uses a jQuery slide animation that sets overflow:hidden on the
+  # module content until it finishes. WebDriver treats the clipped fields as
+  # not displayed (get_text returns ''), so wait for the animation to end.
+  my $animating;
+  for (0 .. 50) {
+    $animating = $sel->driver->execute_script(
+      'return window.jQuery ? jQuery(":animated").length : 0');
+    last unless $animating;
+    select(undef, undef, undef, 0.1) if $_ < 50;
+  }
+  if ($animating) {
+    ok(0, 'Module expand animation finished within 5s');
+    diag("$animating element(s) still animating; later get_text calls may return ''");
+  }
+}
+
+# Poll a script returning a true value for up to 5 seconds, for page content
+# that is updated asynchronously. Returns the script's last result.
+sub wait_for_js {
+  my ($sel, $script) = @_;
+  my $result;
+  for (0 .. 50) {
+    $result = $sel->driver->execute_script($script);
+    last if $result;
+    select(undef, undef, undef, 0.1);
+  }
+  return $result;
 }
 
 # Go to admin.cgi.

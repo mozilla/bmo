@@ -423,6 +423,12 @@ use constant DEFAULT_FIELDS => (
     is_numeric => 1
   },
   {
+    name       => 'attachments.ishidden',
+    desc       => 'Attachment is hidden',
+    type       => FIELD_TYPE_BOOLEAN,
+    is_numeric => 1
+  },
+  {
     name       => 'attachments.isprivate',
     desc       => 'Attachment is private',
     type       => FIELD_TYPE_BOOLEAN,

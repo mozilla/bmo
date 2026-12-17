@@ -161,7 +161,7 @@ sub template_before_process {
       $vars->{'versions'} = [reverse @$versions];
     }
   }
-  elsif ($file eq 'bug/edit.html.tmpl' || $file eq 'bug_modal/edit.html.tmpl') {
+  elsif ($file eq 'bug_modal/edit.html.tmpl') {
     $vars->{firefox_versions} = fetch_product_versions('firefox');
     $vars->{split_cf_crash_signature} = $self->_split_crash_signature($vars);
   }
@@ -330,7 +330,6 @@ sub bounty_attachment {
 }
 
 sub _attachment_is_bounty_attachment {
-  # Keep this in sync with Bugzilla/Attachment.pm
   my ($attachment) = @_;
 
   return 0 unless $attachment->filename eq 'bugbounty.data';
@@ -446,7 +445,10 @@ sub cf_hidden_in_product {
 
   # check Bugzilla's built-in visibility controls first
   if ($bug) {
-    my $field = Bugzilla::Field->new({name => $field_name, cache => 1});
+    # Bugzilla->fields is loaded once per request, so prefer it over a
+    # memcached lookup per field (two round trips each for a lookup by name).
+    my $field = Bugzilla->fields({by_name => 1})->{$field_name}
+      // Bugzilla::Field->new({name => $field_name, cache => 1});
     return 1 if $field && !$field->is_visible_on_bug($bug);
   }
 
@@ -783,6 +785,34 @@ sub object_columns {
   );
 }
 
+sub object_validators {
+  my ($self, $args) = @_;
+  my ($class, $validators) = @$args{qw(class validators)};
+  return unless $class->isa('Bugzilla::Bug');
+  $validators->{cf_crash_data_url} = \&_check_crash_data_url;
+}
+
+sub _check_crash_data_url {
+  my ($invocant, $url) = @_;
+  my $prefix = 'https://crash-stats.mozilla.org/search/?';
+  $url = defined $url ? trim($url) : '';
+  return $url if $url eq '' || index($url, $prefix) == 0;
+  ThrowUserError('crash_data_url_invalid', {url => $url, prefix => $prefix});
+}
+
+# Check after both fields have been validated so simultaneous edits work.
+sub _check_crash_data_url_has_signature {
+  my ($signature, $url) = @_;
+  ThrowUserError('crash_data_url_without_signature')
+    if ($url // '') ne '' && ($signature // '') eq '';
+}
+
+sub webservice_error_codes {
+  my ($self, $args) = @_;
+  $args->{error_map}->{crash_data_url_invalid}           = 112;  # Bug URL errors
+  $args->{error_map}->{crash_data_url_without_signature} = 112;
+}
+
 sub object_update_columns {
   my ($self, $args) = @_;
   return unless $args->{object}->isa('Bugzilla::Product');
@@ -1112,6 +1142,9 @@ sub bug_end_of_create_validators {
   my ($self, $args) = @_;
   my $params = $args->{params};
 
+  _check_crash_data_url_has_signature($params->{cf_crash_signature},
+    $params->{cf_crash_data_url});
+
   # silently drop changes to the triaged keyword from users without permissions
   # to triage
   return if Bugzilla->user->can_triage;
@@ -1140,6 +1173,31 @@ sub sanitycheck_check {
 sub db_sanitize {
   print "deleting reporter's user-agents...\n";
   Bugzilla->dbh->do("TRUNCATE TABLE bug_user_agent");
+}
+
+sub bug_start_of_set_all {
+  my ($self, $args) = @_;
+  my $bug = $args->{bug};
+
+  # Remember the crash fields so bug_end_of_set_all can tell if they changed.
+  # The accessor only exists once checksetup.pl has created the field.
+  $bug->{_crash_fields_before_set_all}
+    = [map { $bug->$_ // '' } qw(cf_crash_signature cf_crash_data_url)]
+    if $bug->can('cf_crash_data_url');
+}
+
+# Check here rather than in update() so that a mass edit is rejected before
+# any bug is written.
+sub bug_end_of_set_all {
+  my ($self, $args) = @_;
+  my $bug    = $args->{bug};
+  my $before = delete $bug->{_crash_fields_before_set_all} or return;
+  my ($signature, $url)
+    = map { $bug->$_ // '' } qw(cf_crash_signature cf_crash_data_url);
+
+  # Allow unrelated edits even if an existing URL lacks a signature.
+  return if $signature eq $before->[0] && $url eq $before->[1];
+  _check_crash_data_url_has_signature($signature, $url);
 }
 
 # bugs in an ASSIGNED state must be assigned to a real person
@@ -1386,11 +1444,19 @@ sub db_schema_abstract_schema {
       bmo_etl_cache_uniq_idx => {FIELDS => ['id', 'table_name'], TYPE => 'UNIQUE'}
     ],
   };
+  # value holds the id of the export run that owns the lock. updated_ts is a
+  # heartbeat; a lock that stops being updated was left by a run that died.
+  # name is always 'export'; its unique index allows only one lock row, so
+  # two runs starting at once cannot both take the lock.
   $args->{schema}->{bmo_etl_locked} = {
     FIELDS => [
+      name        => {TYPE => 'VARCHAR(20)', NOTNULL => 1, DEFAULT => "'export'"},
       value       => {TYPE => 'VARCHAR(20)', NOTNULL => 1,},
       creation_ts => {TYPE => 'DATETIME',},
+      updated_ts  => {TYPE => 'DATETIME',},
     ],
+    INDEXES =>
+      [bmo_etl_locked_name_idx => {FIELDS => ['name'], TYPE => 'UNIQUE'}],
   };
 
   # Recorded Future
@@ -1455,6 +1521,20 @@ sub install_update_db {
     Bugzilla::Field->create({
       name        => 'cf_crash_signature',
       description => 'Crash Signature',
+      type        => FIELD_TYPE_TEXTAREA,
+      mailhead    => 0,
+      enter_bug   => 1,
+      obsolete    => 0,
+      custom      => 1,
+      buglist     => 0,
+    });
+  }
+
+  # Use MEDIUMTEXT to support search URLs longer than 255 characters.
+  unless (Bugzilla::Field->new({name => 'cf_crash_data_url'})) {
+    Bugzilla::Field->create({
+      name        => 'cf_crash_data_url',
+      description => 'Crash Data URL',
       type        => FIELD_TYPE_TEXTAREA,
       mailhead    => 0,
       enter_bug   => 1,
@@ -1595,6 +1675,22 @@ sub install_update_db {
       'creation_ts' => {TYPE => 'DATETIME'});
   }
 
+  # Add bmo_etl_locked.updated_ts column
+  if (!$dbh->bz_column_info('bmo_etl_locked', 'updated_ts')) {
+    $dbh->bz_add_column('bmo_etl_locked', 'updated_ts' => {TYPE => 'DATETIME'});
+  }
+
+  # Add bmo_etl_locked.name column with a unique index so only one lock can
+  # exist. Old lock rows are cleared first so the index can be created; a run
+  # in progress notices its lock is gone and aborts without publishing.
+  if (!$dbh->bz_column_info('bmo_etl_locked', 'name')) {
+    $dbh->do('DELETE FROM bmo_etl_locked');
+    $dbh->bz_add_column('bmo_etl_locked',
+      'name' => {TYPE => 'VARCHAR(20)', NOTNULL => 1, DEFAULT => "'export'"});
+  }
+  $dbh->bz_add_index('bmo_etl_locked', 'bmo_etl_locked_name_idx',
+    {FIELDS => ['name'], TYPE => 'UNIQUE'});
+
   # Add unique index for id and table name for bmo_etl_cache
   $dbh->bz_add_index('bmo_etl_cache', 'bmo_etl_cache_uniq_idx',
     {FIELDS => ['id', 'table_name'], TYPE => 'UNIQUE'});
@@ -1632,13 +1728,6 @@ sub _last_closed_date {
     $status_field_id, $self->id);
 
   return $self->{'last_closed_date'};
-}
-
-sub webservice {
-  my ($self, $args) = @_;
-
-  my $dispatch = $args->{dispatch};
-  $dispatch->{BMO} = "Bugzilla::Extension::BMO::WebService";
 }
 
 our $search_content_matches;
@@ -1761,8 +1850,12 @@ sub _log_sent_email {
   my $message_type;
   my $type   = $email->header('X-Bugzilla-Type')   || '';
   my $reason = $email->header('X-Bugzilla-Reason') || '';
-  if ($type eq 'whine' || $type eq 'request' || $type eq 'admin') {
+  if ($type eq 'whine' || $type eq 'admin') {
     $message_type = $type;
+  }
+  elsif ($type =~ /\brequest\b/) {
+    # Bugmail carrying a flag event, e.g. "changed request" (bug 1883428).
+    $message_type = 'request';
   }
   elsif ($reason && $reason ne 'None') {
     $message_type = $reason;
@@ -1996,6 +2089,8 @@ sub _post_employee_incident_bug {
       $vars, \$comment)
       || ThrowTemplateError($template->error());
 
+    # Values below are set by this code, not the user (see MozChangeField).
+    local Bugzilla->request_cache->{mozchangefield_trusted_create} = 1;
     $ssh_key_bug = Bugzilla::Bug->create({
       short_desc   => 'Disable/Regenerate SSH Key',
       product      => $bug->product,
@@ -2172,6 +2267,8 @@ sub _file_child_bug {
     Bugzilla->template->process($full_template, $template_vars, \$comment)
       || ThrowTemplateError(Bugzilla->template->error());
     $bug_data->{'comment'} = $comment;
+    # Values below are set by this code, not the user (see MozChangeField).
+    local Bugzilla->request_cache->{mozchangefield_trusted_create} = 1;
     if ($new_bug = Bugzilla::Bug->create($bug_data)) {
       my $set_all = {dependson => {add => [$new_bug->bug_id]}};
       $parent_bug->set_all($set_all);

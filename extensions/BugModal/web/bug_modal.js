@@ -234,11 +234,21 @@ $(function() {
      */
     const bugCommentCacheKey = `bug-modal-saved-comment-${BUGZILLA.bug_id ?? 0}`;
 
-    function saveBugComment(text) {
+    /**
+     * Save the comment in progress. Other scripts can keep their own state with the draft: they get a
+     * `BugModal:DraftSaving` event on the comment box to add it to `detail.extras` under their own key,
+     * and the restored `extras` in a `BugModal:DraftRestored` event before the restored text's `input`.
+     * @param {HTMLTextAreaElement} commentBox Comment `<textarea>`.
+     */
+    function saveBugComment(commentBox) {
+        const { value: text } = commentBox;
         if (text.length < 1) return clearSavedBugComment();
         if (text.length >  65535) return;
+        const extras = {};
+        commentBox.dispatchEvent(new CustomEvent('BugModal:DraftSaving', { bubbles: true, detail: { extras } }));
         let value = {
             text: text,
+            extras,
             savedAt: Date.now()
         };
         Bugzilla.Storage.set(bugCommentCacheKey, JSON.stringify(value));
@@ -274,8 +284,13 @@ $(function() {
         let value = Bugzilla.Storage.get(bugCommentCacheKey);
         if (value){
             let commentBox = document.querySelector("textarea#comment");
-            if (commentBox.value === '')
+            if (commentBox.value === '') {
               commentBox.value = value['text'];
+              commentBox.dispatchEvent(new CustomEvent('BugModal:DraftRestored', {
+                bubbles: true,
+                detail: { extras: value['extras'] ?? {} },
+              }));
+            }
             // Resize the textarea and enable the Preview button
             commentBox.dispatchEvent(new InputEvent('input'));
         }
@@ -314,13 +329,53 @@ $(function() {
             }
         });
 
-    // toggle obsolete attachments
-    $('#attachments-obsolete-btn')
-        .click(function(event) {
-            event.preventDefault();
-            $(event.target).text(($('#attachments tr:hidden').length ? 'Hide Obsolete' : 'Show Obsolete'));
-            $('#attachments tr.attach-obsolete').toggle();
+    // toggle obsolete/external/hidden attachments
+    // Each category has a row class, a toggle button and a label. A category
+    // with a storageKey keeps its choice across bug pages via Bugzilla.Storage
+    // (localStorage), regardless of the remember_collapsed setting.
+    const attachCategories = [
+        { name: 'obsolete', label: 'Obsolete' },
+        { name: 'external', label: 'External', storageKey: 'attachments-external.visibility' },
+        { name: 'hidden', label: 'Hidden' },
+    ];
+    attachCategories.forEach(function(category) {
+        category.showing =
+            !!category.storageKey && Bugzilla.Storage.get(category.storageKey) === 'show';
+    });
+
+    function updateAttachmentRows() {
+        // A row may belong to several categories. It is only visible when
+        // every category it belongs to has been toggled on, so external rows
+        // stay hidden while "Show External" is off even if they are obsolete.
+        const selector = attachCategories
+            .map(function(category) { return '#attachments tr.attach-' + category.name; })
+            .join(', ');
+        $(selector).each(function() {
+            const $row = $(this);
+            $row.toggle(attachCategories.every(function(category) {
+                return category.showing || !$row.hasClass('attach-' + category.name);
+            }));
         });
+        attachCategories.forEach(function(category) {
+            $('#attachments-' + category.name + '-btn')
+                .text((category.showing ? 'Hide ' : 'Show ') + category.label);
+        });
+    }
+
+    attachCategories.forEach(function(category) {
+        $('#attachments-' + category.name + '-btn').click(function(event) {
+            event.preventDefault();
+            category.showing = !category.showing;
+            if (category.storageKey) {
+                Bugzilla.Storage.set(category.storageKey, category.showing ? 'show' : 'hide');
+            }
+            updateAttachmentRows();
+        });
+    });
+
+    if (attachCategories.some(function(category) { return category.showing; })) {
+        updateAttachmentRows();
+    }
 
     // top btn
     $('#top-btn')
@@ -780,13 +835,7 @@ $(function() {
                 .map(($input) => {
                     let invalid = false;
 
-                    if ($input.id === 'att-data') {
-                        invalid = !$input.value.trim()
-                            && !document.querySelector('#att-textarea').value.trim()
-                            && !document.querySelector('#att-file').files.length;
-                        document.querySelector('#att-dropbox')?.classList
-                            .toggle('attention', invalid);
-                    } else if ($input.type === 'text') {
+                    if ($input.type === 'text') {
                         invalid = !$input.value.trim();
                     } else if ($input.type === 'select-one') {
                         invalid = $input.selectedIndex === -1;
@@ -809,6 +858,13 @@ $(function() {
 
                     return !!$input;
                 });
+
+            // attachment.js: the attachment selector markup is generated at runtime, so it is
+            // not covered by the `[aria-required="true"]` loop above. `$form.submit()` below also
+            // bypasses both native constraint validation and the form's `submit` event, so the
+            // selector's own listeners never get a chance to block the submission here.
+            if (window.bzAttachmentForm && !window.bzAttachmentForm.validate(event))
+                return;
 
             if (hasInvalidField || !$form.checkValidity())
                 return;
@@ -1589,7 +1645,7 @@ $(function() {
     // Save comments in progress
     $('#comment', '#changeform')
         .on('input', function(event) {
-            saveBugComment(event.target.value);
+            saveBugComment(event.target);
         });
 
     const { bug_id: bugId } = BUGZILLA;

@@ -43,8 +43,9 @@ sub DoAccount {
   my $dbh  = Bugzilla->dbh;
   my $user = Bugzilla->user;
 
-  ($vars->{'realname'})
-    = $dbh->selectrow_array("SELECT realname FROM profiles WHERE userid = ?",
+  ($vars->{'realname'}, $vars->{'nickname'})
+    = $dbh->selectrow_array(
+    "SELECT realname, nickname FROM profiles WHERE userid = ?",
     undef, $user->id);
 
   if ( Bugzilla->params->{'allowemailchange'}
@@ -164,6 +165,7 @@ sub SaveAccount {
   }
 
   $user->set_name($cgi->param('realname'));
+  $user->set_nick($cgi->param('nickname'));
   $user->update({keep_session => 1, keep_tokens => 1});
   $dbh->bz_commit_transaction;
 
@@ -260,7 +262,6 @@ sub SaveSettings {
 
   my $settings     = $user->settings;
   my @setting_list = keys %$settings;
-  my $mfa_event    = undef;
 
   foreach my $name (@setting_list) {
     next if !($settings->{$name}->{'is_enabled'});
@@ -268,66 +269,20 @@ sub SaveSettings {
     next unless defined $value;
     my $setting = new Bugzilla::User::Setting($name);
 
-    if (
-         $name eq 'api_key_only'
-      && $user->mfa
-      && ($value eq 'off'
-        || ($value eq 'api_key_only-isdefault' && $setting->{default_value} eq 'off'))
-      )
-    {
-      $mfa_event = {};
-    }
-
     if ($value eq "${name}-isdefault") {
       if (!$settings->{$name}->{'is_default'}) {
-        if ($mfa_event) {
-          $mfa_event->{reset} = 1;
-        }
-        else {
-          $settings->{$name}->reset_to_default;
-        }
+        $settings->{$name}->reset_to_default;
       }
     }
     else {
       $setting->validate_value($value);
-      if ($name eq 'api_key_only' && $mfa_event) {
-        $mfa_event->{set} = $value;
-      }
-      else {
-        $settings->{$name}->set($value);
-      }
+      $settings->{$name}->set($value);
     }
   }
 
   Bugzilla::Hook::process('settings_after_update');
 
   $vars->{'settings'} = $user->settings(1);
-  clear_settings_cache($user->id);
-
-  if ($mfa_event) {
-    $mfa_event->{reason} = 'Disabling API key authentication requirements';
-    $mfa_event->{postback}
-      = {action => 'userprefs.cgi', fields => {tab => 'settings',},};
-    $user->mfa_provider->verify_prompt($mfa_event);
-  }
-}
-
-sub MfaSettings {
-  my $mfa_token = shift;
-  my $user      = Bugzilla->user;
-  return unless $user->mfa;
-
-  my $event = $user->mfa_provider->verify_token($mfa_token);
-
-  my $settings = $user->settings;
-  if ($event->{reset}) {
-    $settings->{api_key_only}->reset_to_default();
-  }
-  elsif (my $value = $event->{set}) {
-    $settings->{api_key_only}->set($value);
-  }
-
-  $vars->{settings} = $user->settings(1);
   clear_settings_cache($user->id);
 }
 
@@ -391,6 +346,13 @@ sub SaveEmail {
   my %relationships = Bugzilla::BugMail::relationships();
   foreach my $rel (keys %relationships) {
     next if ($rel == REL_QA && !Bugzilla->params->{'useqacontact'});
+
+    # Flag relationships bypass wants_bug_mail() entirely (bug 1883428)
+    # and the prefs form renders no checkboxes for them.
+    next
+      if $rel == REL_FLAG_REQUESTEE
+      || $rel == REL_FLAG_REQUESTER
+      || $rel == REL_FLAG_TYPE_CC;
 
     # Positive events: a ticked box means "send me mail."
     foreach my $event (POS_EVENTS) {
@@ -736,7 +698,12 @@ sub SaveMFA {
     ThrowUserError('password_incorrect');
   }
 
-  my $mfa = $cgi->param('mfa') // $user->mfa;
+  # The provider performs the verification, so it has to be the user's real
+  # one.  The request parameter is only meaningful while enrolling -- the
+  # prefs UI emits it solely in the not-yet-enrolled branch -- and honouring
+  # it afterwards would let the caller name a provider whose checks are
+  # no-ops (anything but TOTP/Duo falls through to MFA::Dummy).
+  my $mfa = $user->mfa || $cgi->param('mfa');
   my $provider = Bugzilla::MFA->new_from($user, $mfa) // return;
 
   my $reason;
@@ -745,6 +712,10 @@ sub SaveMFA {
     $reason = 'Two-factor enrollment';
   }
   elsif ($action eq 'recovery') {
+    if ($mfa eq 'Duo') {
+      ThrowUserError('duo_user_error',
+        {reason => 'Recovery codes are not available when using Duo Security.'});
+    }
     $reason = 'Recovery code generation';
   }
   elsif ($action eq 'disable') {
@@ -778,9 +749,6 @@ sub SaveMFAupdate {
     $user->set_mfa($mfa);
     $user->mfa_provider->enrolled();
     Bugzilla->request_cache->{mfa_warning} = 0;
-    my $settings = Bugzilla->user->settings;
-    $settings->{api_key_only}->set('on');
-    clear_settings_cache(Bugzilla->user->id);
 
     $user->set_mfa_required_date(undef); # Clear requirement date if set
 
@@ -811,14 +779,9 @@ sub SaveMFAupdate {
 sub SaveMFAcallback {
   my $mfa_token = shift;
   my $user      = Bugzilla->user;
-  my $mfa       = Bugzilla->cgi->param('mfa');
+  my $mfa       = $user->mfa || Bugzilla->cgi->param('mfa');
   my $provider  = Bugzilla::MFA->new_from($user, $mfa) // return;
   my $event     = $provider->verify_token($mfa_token);
-
-  # Must have passed the Duo verification to proceed to update
-  if ($mfa eq 'Duo' && !$event->{duo_verified}) {
-    ThrowUserError('duo_user_error', {reason => 'Invalid Duo Security MFA Code'});
-  }
 
   SaveMFAupdate($event->{action}, $mfa);
 }
@@ -858,7 +821,7 @@ sub SaveSessions {
       = $user->authorizer && $user->authorizer->successful_info_getter();
     if ($info_getter->cookie) {
       $dbh->do("DELETE FROM logincookies WHERE userid = ? AND cookie != ?",
-        undef, $user->id, $info_getter->cookie);
+        undef, $user->id, hash_login_cookie($info_getter->cookie));
     }
   }
   else {
@@ -880,9 +843,10 @@ sub DoSessions {
   my $info_getter
     = $user->authorizer && $user->authorizer->successful_info_getter();
 
-  if ($info_getter && $info_getter->can('cookie')) {
+  if ($info_getter && $info_getter->can('cookie') && $info_getter->cookie) {
+    my $current_hash = hash_login_cookie($info_getter->cookie);
     foreach my $session (@$sessions) {
-      $session->{current} = $info_getter->cookie eq $session->{cookie};
+      $session->{current} = $current_hash eq $session->{cookie};
     }
   }
   my ($count)
@@ -935,6 +899,9 @@ sub SaveApiKey {
       }
       else {
         $sticky = 1 if $api_key->sticky;
+
+        # Webhook keys are never sticky.
+        $sticky = 0 if $api_key->webhook;
         $api_key->set_all(
           {description => $description, revoked => $revoked, sticky => $sticky});
         $api_key->update();
@@ -951,16 +918,18 @@ sub SaveApiKey {
   # Create a new API key if requested.
   if ($cgi->param('new_key')) {
     my $description = $cgi->param('new_description');
+    my $webhook     = $cgi->param('new_key_webhook') ? 1 : 0;
     if ($user->mfa) {
       push @mfa_events,
         {
         type        => 'create',
         reason      => 'creating an API key',
         description => $description,
+        webhook     => $webhook,
         };
     }
     else {
-      $vars->{new_key} = _create_api_key($description);
+      $vars->{new_key} = _create_api_key($description, $webhook);
     }
   }
 
@@ -990,7 +959,7 @@ sub MfaApiKey {
 
   foreach my $action (@{$event->{actions}}) {
     if ($action->{type} eq 'create') {
-      $vars->{new_key} = _create_api_key($action->{description});
+      $vars->{new_key} = _create_api_key($action->{description}, $action->{webhook});
     }
 
     elsif ($action->{type} eq 'update') {
@@ -1073,13 +1042,16 @@ sub SaveReminders {
 }
 
 sub _create_api_key {
-  my ($description) = @_;
+  my ($description, $webhook) = @_;
   my $user = Bugzilla->user;
 
-  my $key
-    = Bugzilla::User::APIKey->create({
-    user_id => $user->id, description => $description,
-    });
+  # Only a member of github-webhook-bot can sign webhooks, so only one can
+  # create a webhook key.
+  my $key = Bugzilla::User::APIKey->create({
+    user_id     => $user->id,
+    description => $description,
+    webhook     => $webhook && $user->in_group('github-webhook-bot') ? 1 : 0,
+  });
 
   Bugzilla->log_user_request(undef, undef, 'api-key-create');
 
@@ -1157,8 +1129,7 @@ SWITCH: for ($current_tab_name) {
     last SWITCH;
   };
   /^settings$/ && do {
-    MfaSettings($mfa_token) if $mfa_token;
-    SaveSettings()          if $save_changes;
+    SaveSettings() if $save_changes;
     DoSettings();
     last SWITCH;
   };

@@ -12,7 +12,7 @@ use strict;
 use warnings;
 
 use base qw(Exporter);
-our @EXPORT = qw(MessageToMTA build_thread_marker); ## no critic (Modules::ProhibitAutomaticExportation)
+our @EXPORT = qw(MessageToMTA build_thread_marker set_email_parts); ## no critic (Modules::ProhibitAutomaticExportation)
 
 use Bugzilla::Logging;
 use Bugzilla::Constants;
@@ -246,6 +246,16 @@ sub MessageToMTA {
       undef, $email->header('To')
     );
   }
+}
+
+# Attaches the body parts to an email. A single part becomes the whole body;
+# parts_set copies its type and charset, so only set the type for multipart.
+# Passing a part's full Content-Type (charset included) to content_type_set
+# croaks with "Invalid Content-Type 'subtype' parameter".
+sub set_email_parts {
+  my ($email, $parts) = @_;
+  $email->content_type_set('multipart/alternative') if @$parts > 1;
+  $email->parts_set($parts);
 }
 
 # Builds header suitable for use as a threading marker in email notifications

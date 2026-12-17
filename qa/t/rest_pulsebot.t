@@ -18,17 +18,19 @@ use Test::More;
 
 # Pulsebot needs to be able to make the following API calls as part
 # of its normal workflow
-# 1. GET /rest/bug/{bugid}?include_fields=keywords,status,whiteboard
+# 1. GET /rest/bug/{bugid}?include_fields=keywords,status,whiteboard,product,target_milestone
 # 2. GET /rest/bug/{bugid}/comment?include_fields=text
 # 3. POST /rest/bug/{bugid}/comment
 # 	 {"comment":"Some comment"}
-# 4. PUT /rest/bug/{bugid}
+# 4. GET /rest/pulsebot/product/{product}/milestones
+# 5. PUT /rest/bug/{bugid}
 # 	 {
 # 		 "keywords": {
 # 		  	"remove": ["checkin-needed","checkin-needed-tb"]
 # 		 },
 # 		 "status":"RESOLVED",
 # 		 "resolution": "FIXED",
+# 		 "target_milestone": "Firefox 37",
 # 		 "comment": {
 # 		  	"body": "Some comment"
 # 		 }
@@ -105,18 +107,73 @@ $t->get_ok($url
   ->json_is('/bugs/0/id',         $private_bug_id)
   ->json_is('/bugs/0/whiteboard', $private_bug->{whiteboard})
   ->json_is('/bugs/0/keywords/0', 'checkin-needed-tb')
-  ->json_is('/bugs/0/status',     'CONFIRMED')->json_hasnt('/bugs/0/milestone');
+  ->json_is('/bugs/0/status',           'CONFIRMED')
+  ->json_is('/bugs/0/product',          'Firefox')
+  ->json_is('/bugs/0/target_milestone', '---')->json_hasnt('/bugs/0/summary');
+
+# Add an inactive milestone to Firefox; it should not be returned since
+# a bug cannot be moved to an inactive milestone
+Bugzilla->dbh->do(
+  'INSERT INTO milestones (product_id, value, sortkey, isactive)
+   SELECT id, ?, 0, 0 FROM products WHERE name = ?',
+  undef, 'Pulsebot Inactive', 'Firefox'
+);
+
+# Pulsebot needs to be able to list the milestones of a product in order to
+# pick a valid target milestone when marking a bug as fixed.
+$t->get_ok($url
+    . 'rest/pulsebot/product/Firefox/milestones' =>
+    {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(200)
+  ->json_is('/product', 'Firefox')->json_is('/default_milestone', '---')
+  ->json_has('/milestones/0/id')->json_has('/milestones/0/name')
+  ->json_has('/milestones/0/sort_key');
+
+my @milestone_names
+  = map { $_->{name} } @{$t->tx->res->json->{milestones}};
+ok((grep { $_ eq 'Firefox 37' } @milestone_names),
+  'Firefox 37 milestone found in product milestone list');
+ok(!(grep { $_ eq 'Pulsebot Inactive' } @milestone_names),
+  'Inactive milestone not in product milestone list');
+
+Bugzilla->dbh->do(
+  'DELETE FROM milestones
+    WHERE value = ?
+      AND product_id = (SELECT id FROM products WHERE name = ?)',
+  undef, 'Pulsebot Inactive', 'Firefox'
+);
+
+# The product can also be passed as a query parameter
+$t->get_ok($url
+    . 'rest/pulsebot/product/milestones?product=Firefox' =>
+    {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(200)
+  ->json_is('/product', 'Firefox');
+
+# A missing product is a parameter error and an unknown product is
+# reported as product access denied (same as the standard API)
+$t->get_ok($url
+    . 'rest/pulsebot/product/milestones' =>
+    {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(400);
+$t->get_ok($url
+    . 'rest/pulsebot/product/NoSuchProduct/milestones' =>
+    {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(401);
+
+# Only the pulsebot user may use the milestone endpoint
+$t->get_ok($url
+    . 'rest/pulsebot/product/Firefox/milestones' =>
+    {'X-Bugzilla-API-Key' => $admin_api_key})->status_is(401);
 
 # As pulsebot user, update the bug by clearing checkin needed text from whiteboard and
-# and set the status. This should work even if pulsebot cannot see the bug.
+# and set the status and target milestone. This should work even if pulsebot
+# cannot see the bug.
 
 # First try with too many parameters. Should fail.
 my $update = {
-  ids        => [$private_bug_id],
-  status     => 'RESOLVED',
-  resolution => 'FIXED',
-  platform   => 'All',
-  comment    => {
+  ids              => [$private_bug_id],
+  status           => 'RESOLVED',
+  resolution       => 'FIXED',
+  target_milestone => 'Firefox 37',
+  platform         => 'All',
+  comment          => {
     body => "Pushed by dwillcoxon\@mozilla.com:\n
 https://hg.mozilla.org/integration/autoland/rev/04c3a110f644\n
 Implement the weather suggestion result menu UI. r=dao,fluent-reviewers,flod a=dkl"
@@ -136,16 +193,24 @@ delete $update->{platform};
 $t->put_ok($url
     . 'rest/pulsebot/bug' => {'X-Bugzilla-API-Key' => $pulsebot_api_key} =>
     json => $update)->status_is(200)->json_is('/bugs/0/id', $private_bug_id)
-  ->json_is('/bugs/0/changes/status/added',     'RESOLVED')
-  ->json_is('/bugs/0/changes/resolution/added', 'FIXED');
+  ->json_is('/bugs/0/changes/status/added',           'RESOLVED')
+  ->json_is('/bugs/0/changes/resolution/added',       'FIXED')
+  ->json_is('/bugs/0/changes/target_milestone/added', 'Firefox 37');
 
 # Retrieve the updated bug and verify that pulsebot can still see it
 # Also use the query params method of specifying the bug id(s).
 $t->get_ok($url
     . "rest/pulsebot/bug?id=$private_bug_id" =>
     {'X-Bugzilla-API-Key' => $pulsebot_api_key})->status_is(200)
-  ->json_is('/bugs/0/id',     $private_bug_id)
-  ->json_is('/bugs/0/status', 'RESOLVED');
+  ->json_is('/bugs/0/id',               $private_bug_id)
+  ->json_is('/bugs/0/status',           'RESOLVED')
+  ->json_is('/bugs/0/target_milestone', 'Firefox 37');
+
+# Setting a milestone that does not exist in the bug's product should fail
+$t->put_ok($url
+    . 'rest/pulsebot/bug' => {'X-Bugzilla-API-Key' => $pulsebot_api_key} =>
+    json => {ids => [$private_bug_id], target_milestone => 'NoSuchMilestone'})
+  ->status_is(404);
 
 # Pulsebot should also be allowed to get comments from the private bug
 $t->get_ok($url

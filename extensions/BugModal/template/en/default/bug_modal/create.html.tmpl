@@ -121,7 +121,8 @@
         Show Advanced Fields
       </button>
     [% END %]
-    <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided">
+    <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided
+        [%~ IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
       <button type="button" class="secondary">Use Guided Form</button>[%~~%]
     </a>
   </div>
@@ -195,7 +196,8 @@
       </div>
       <div id="component-tip">
         Not sure which component to choose? Use the
-        <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided">
+        <a href="[% basepath FILTER none %]enter_bug.cgi?product=[% filtered_product FILTER none %]&amp;format=guided
+        [%~ IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
           Guided [% terms.Bug %] Form
         </a>
         instead to report your issue.
@@ -640,7 +642,7 @@
   [%
     FOREACH field IN custom_fields;
       NEXT IF field.type != constants.FIELD_TYPE_TEXTAREA;
-      NEXT IF field.name == "cf_crash_signature"; # Rendered below
+      NEXT IF field.name == "cf_crash_signature" || field.name == "cf_crash_data_url"; # Rendered below
       Hook.process('custom_field-' _ field.name);
       NEXT IF rendered_custom_fields.exists(field.name);
       INCLUDE bug_modal/field.html.tmpl

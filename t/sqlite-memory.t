@@ -20,6 +20,7 @@ BEGIN {
 }
 
 use Bugzilla::Test::MockParams;
+use Bugzilla::Test::Util qw(create_user);
 
 use Bugzilla;
 BEGIN { Bugzilla->extensions }
@@ -96,6 +97,55 @@ $lives_ok->(
     Bugzilla::Install::update_settings();
   }
 );
+
+subtest 'update_settings removes obsolete api_key_only setting' => sub {
+  my $dbh = Bugzilla->dbh;
+
+  # Recreate the setting and a user choice for it, as on an old installation.
+  Bugzilla::User::Setting::add_setting({
+    name     => 'api_key_only',
+    options  => ['on', 'off'],
+    default  => 'off',
+    category => 'API',
+    silently => 1,
+  });
+  my $user = create_user('api-key-only@example.com', '*');
+  $dbh->do(
+    q{INSERT INTO profile_setting (user_id, setting_name, setting_value)
+      VALUES (?, 'api_key_only', 'on')}, undef, $user->id
+  );
+
+  # Table => column holding the setting name.
+  my %name_column = (
+    setting         => 'name',
+    setting_value   => 'name',
+    profile_setting => 'setting_name',
+  );
+  my $count_rows = sub {
+    return {
+      map {
+        $_ =>
+          scalar $dbh->selectrow_array(
+          "SELECT COUNT(*) FROM $_ WHERE $name_column{$_} = 'api_key_only'")
+      } keys %name_column
+    };
+  };
+
+  is_deeply(
+    $count_rows->(),
+    {setting => 1, setting_value => 2, profile_setting => 1},
+    'api_key_only rows exist before update_settings'
+  );
+
+  foreach my $run ('first run removes them', 'second run is a no-op') {
+    $lives_ok->("update_settings: $run" => \&Bugzilla::Install::update_settings);
+    is_deeply(
+      $count_rows->(),
+      {setting => 0, setting_value => 0, profile_setting => 0},
+      "no api_key_only rows after update_settings: $run"
+    );
+  }
+};
 
 SKIP: {
   skip 'default product cannot be created without default assignee', 1;

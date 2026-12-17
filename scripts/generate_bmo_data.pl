@@ -43,13 +43,13 @@ Bugzilla->usage_mode(USAGE_MODE_CMDLINE);
 my %user_prefs = (
   post_bug_submit_action => 'nothing',
   bugmail_new_prefix     => 'on',
+  bugmail_flag_prefix    => 'on',
   comment_box_position   => 'after_comments',
   comment_sort_order     => 'oldest_to_newest',
   csv_colsepchar         => ',',
   display_quips          => 'off',
   email_format           => 'text_only',
   headers_in_body        => 'off',
-  inline_history         => 'on',
   lang                   => 'en',
   orange_factor          => 'off',
   per_bug_queries        => 'off',
@@ -208,7 +208,7 @@ my @users = (
     login    => 'github-automation@bmo.tld',
     realname => 'BMO Github Automation',
     password => '*',
-    api_key  => 'G1tHubAutomationApiKeyForWebhookTesting1',
+    webhook  => 1,
   },
 
   map { {login => $_, realname => (split(/@/, $_, 2))[0], password => '*',} }
@@ -236,6 +236,20 @@ foreach my $user (@users) {
         api_key     => $user->{api_key}
       });
     }
+  }
+
+  # Also for users created before webhook keys existed.
+  if ($user->{webhook} && Bugzilla->localconfig->webhook_key_secret) {
+    my $bot = Bugzilla::User->check({name => $user->{login}});
+    Bugzilla::User::APIKey->create({
+      user_id     => $bot->id,
+      description => 'GitHub webhook key',
+      webhook     => 1,
+    })
+      unless @{Bugzilla::User::APIKey->match(
+        {user_id => $bot->id, webhook => 1, revoked => 0}
+      )
+      };
   }
 }
 
@@ -627,6 +641,7 @@ my %set_params = (
   github_pr_linking_enabled   => 1,
   github_push_comment_enabled => 1,
   github_pr_status_enabled    => 1,
+  hackbot_runs_enabled        => 1,
   insidergroup         => 'core-security-release',
   last_change_time_non_bot_skip_list => 'automation@bmo.tld',
   last_visit_keep_days => '28',
@@ -717,6 +732,26 @@ qe-verify: - ➜ the bug will not/can not be verified manually',
     cc_list          => '',
     inclusions       => ['Firefox:']
   },
+
+  # Uplift approval flags set by PhabBugz on revision attachments. Only
+  # enabled for Firefox :: General so the other products and components
+  # exercise the "flag not enabled here" case. esr115 is disabled globally.
+  (
+    map {
+      +{
+        name             => "approval-mozilla-$_",
+        desc             => "Approval for landing the patch on mozilla-$_.",
+        is_active        => ($_ eq 'esr115' ? 0 : 1),
+        is_requestable   => 1,
+        is_requesteeble  => 0,
+        is_multiplicable => 0,
+        grant_group      => '',
+        target_type      => 'a',
+        cc_list          => '',
+        inclusions       => ['Firefox:General'],
+      }
+    } qw(beta release esr140 esr115)
+  ),
 );
 
 print "creating flag types...\n";
@@ -733,15 +768,16 @@ foreach my $flag (@flagtypes) {
 
   $dbh->do(
     'INSERT INTO flagtypes (name, description, cc_list, target_type, is_requestable,
-                                     is_requesteeble, is_multiplicable, grant_group_id, request_group_id)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                     is_requesteeble, is_multiplicable, grant_group_id, request_group_id,
+                                     is_active)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     undef,
     (
       $flag->{name},             $flag->{desc},
       $flag->{cc_list},          $flag->{target_type},
       $flag->{is_requestable},   $flag->{is_requesteeble},
       $flag->{is_multiplicable}, $grant_group_id,
-      $request_group_id
+      $request_group_id,         $flag->{is_active} // 1
     )
   );
 

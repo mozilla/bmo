@@ -228,6 +228,12 @@ END
 This secret key is used to generate JWTs. It should be a long unique value.
 It should not be the same as the site_wide_secret.
 END
+  localconfig_webhook_key_secret => <<'END',
+The secrets of GitHub webhook API keys are derived from this secret key. It
+should be a long unique value, not the same as the site_wide_secret, and the
+same on every webhead. Changing it changes the secret of every webhook key.
+Until it is set, no webhook key can be created or sign a webhook.
+END
   localconfig_param_override => <<'END',
 This hash is used by BMO to override select paramater values on a per-webhead
 basis. Keys set to undef will will be set to the default value.
@@ -280,7 +286,7 @@ This a JSON object whose keys are the named constants for the setrlimit(1) C lib
 function. The default sets RLIMIT_AS to 2GiB.
 EOT
   localconfig_size_limit => <<EOT,
-This is the max amount of unshared memory the worker processes are allowed to use before they will exit.
+This is the max virtual memory size (VmSize, in kB) the worker processes are allowed to use before they will exit.
 EOT
   localconfig_shadowdb_user => <<EOT,
 The username used to authenticate to the shadow db.

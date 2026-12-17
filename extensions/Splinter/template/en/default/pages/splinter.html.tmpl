@@ -93,6 +93,7 @@
       attachment.whoEmail = Splinter.Utils.strip('[% attachment.attacher.email FILTER js %]');
       attachment.isPatch = [% attachment.ispatch ? 1 : 0 %];
       attachment.isObsolete = [% attachment.isobsolete ? 1 : 0 %];
+      attachment.isHidden = [% attachment.ishidden ? 1 : 0 %];
       attachment.isPrivate = [% attachment.isprivate ? 1 : 0 %];
       attachment.isCRLF = [% attach_is_crlf ? 1 : 0 %];
       theBug.attachments.push(attachment);
@@ -211,6 +212,7 @@
         <input type="hidden" id="publish_attach_contenttype" name="contenttypeentry" value="">
         <input type="hidden" id="publish_attach_ispatch" name="ispatch" value="">
         <input type="hidden" id="publish_attach_isobsolete" name="isobsolete" value="">
+        <input type="hidden" id="publish_attach_ishidden" name="ishidden" value="">
         <input type="hidden" id="publish_attach_isprivate" name="isprivate" value="">
         <div id="attachment_flags">
           [% any_flags_requesteeble = 0 %]

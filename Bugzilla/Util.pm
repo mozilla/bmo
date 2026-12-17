@@ -24,7 +24,7 @@ use base qw(Exporter);
   trim wrap_hard wrap_comment find_wrap_point
   format_time validate_date validate_time datetime_from time_ago
   file_mod_time is_7bit_clean
-  is_safe_url
+  is_safe_url loopback_callback_url loopback_callback_origin
   bz_crypt generate_random_password
   validate_email_syntax clean_text
   get_text template_var disable_utf8
@@ -239,6 +239,30 @@ sub is_safe_url {
   return 0;
 }
 
+# Returns $url if it is an http URL on the local machine with an explicit port
+# and a plain path, such as http://127.0.0.1:8765/done, and undef otherwise.
+# Used for enter_bug.cgi's creation_callback, so a local tool that opened the
+# form learns the new bug's ID. Anything else would be an open redirect, so the
+# whole string is matched strictly rather than parsed: no userinfo, query,
+# fragment or characters that browsers and URI.pm might read differently.
+sub loopback_callback_url {
+  my ($url) = @_;
+  return undef if !defined $url || ref $url;
+  my ($port) = $url
+    =~ m{\Ahttp://(?:127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(?:/[A-Za-z0-9._~/-]*)?\z};
+  return undef if !$port || $port > 65535;
+  return $url;
+}
+
+# Returns the origin (scheme, host and port) of a URL that
+# loopback_callback_url accepted, such as http://127.0.0.1:8765.
+sub loopback_callback_origin {
+  my ($url) = @_;
+  $url = loopback_callback_url($url) // return undef;
+  my ($origin) = $url =~ m{\A(http://[^/]+)};
+  return $origin;
+}
+
 sub email_filter {
   my ($toencode) = @_;
   if (!Bugzilla->user->id) {
@@ -298,10 +322,8 @@ sub i_am_cgi {
 
 sub i_am_webservice {
   my $usage_mode = Bugzilla->usage_mode;
-  return
-       $usage_mode == USAGE_MODE_XMLRPC
-    || $usage_mode == USAGE_MODE_JSON
-    || $usage_mode == USAGE_MODE_REST;
+  return $usage_mode == USAGE_MODE_REST
+    || $usage_mode == USAGE_MODE_MOJO_REST;
 }
 
 sub is_webserver_group {
@@ -329,8 +351,8 @@ sub is_webserver_group {
 }
 
 # This exists as a separate function from Bugzilla::CGI::redirect_to_https
-# because we don't want to create a CGI object during XML-RPC calls
-# (doing so can mess up XML-RPC).
+# because we don't want to create a CGI object during WebService calls
+# (doing so can mess up the response).
 sub do_ssl_redirect_if_required {
   return if !i_am_cgi();
   my $uri = URI->new(Bugzilla->localconfig->urlbase);
@@ -1004,14 +1026,20 @@ sub fetch_product_versions {
   my ($product) = @_;
   my $key = "${product}_versions";
 
-  # First check to see if the values are stored in cache. If not
-  # then we will call the end point to get the latest versions.
-  my $versions = Bugzilla->request_cache->{$key}
-    || Bugzilla->memcached->get_data({key => $key});
+  # Look each product up at most once per request, remembering failures too.
+  # Some callers loop over every product channel (e.g. the buglist column
+  # aliases call this 42 times per page), so without this every call went
+  # back to memcached, or to the endpoint again if it was failing.
+  my $request_cache = Bugzilla->request_cache;
+  return $request_cache->{$key} if exists $request_cache->{$key};
+
+  # Then check memcached. If not there, call the end point to get the
+  # latest versions.
+  my $versions = Bugzilla->memcached->get_data({key => $key});
 
   unless ($versions) {
     my $product_endpoint = Bugzilla->params->{product_details_endpoint};
-    return undef if !$product_endpoint;
+    return $request_cache->{$key} = undef if !$product_endpoint;
 
     # Wrap the call in a try block so that we do not block the loading
     # of a bug page if it does not succeed.
@@ -1022,10 +1050,7 @@ sub fetch_product_versions {
       if ($response->is_success) {
         $versions = decode_json($response->body);
 
-        # Cache the values if we need them again in the near term
-        # request_cache is on for a single page load but memcache
-        # will keep the data for a full day before reloading.
-        Bugzilla->request_cache->{$key} = $versions;
+        # Memcached keeps the data for a full day before reloading.
         Bugzilla->memcached->set_data({
           key => $key, value => $versions, expires_in => 86_400,
         });
@@ -1041,7 +1066,7 @@ sub fetch_product_versions {
     };
   }
 
-  return $versions;
+  return $request_cache->{$key} = $versions;
 }
 
 sub mojo_user_agent {
@@ -1074,7 +1099,9 @@ sub is_fake_recipient_address {
   return 0;
 }
 
-# We need to escape ([ and ]) characters for the mermaid summaries
+# Escape characters in bug summaries that mermaid would otherwise interpret:
+# ( ) [ ] " break the node syntax, < > allow HTML injection, and $ would let
+# a $$...$$ summary be rendered as math by KaTeX.
 sub mermaid_quote {
   my $text = shift;
   $text =~ s/[(]/#40;/g;
@@ -1084,6 +1111,7 @@ sub mermaid_quote {
   $text =~ s/"/#34;/g;
   $text =~ s/</#60;/g;
   $text =~ s/>/#62;/g;
+  $text =~ s/\$/#36;/g;
   return $text;
 }
 
@@ -1255,7 +1283,7 @@ in a command-line script.
 =item C<i_am_webservice()>
 
 Tells you whether or not the current usage mode is WebServices related
-such as JSON-RPC or XML-RPC.
+such as the REST API.
 
 =item C<is_webserver_group()>
 

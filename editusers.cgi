@@ -20,6 +20,7 @@ use Bugzilla::User;
 use Bugzilla::Bug;
 use Bugzilla::BugMail;
 use Bugzilla::Flag;
+use Bugzilla::FlagActivity;
 use Bugzilla::Field;
 use Bugzilla::Group;
 use Bugzilla::Token;
@@ -221,6 +222,7 @@ elsif ($action eq 'new') {
     login_name    => scalar $cgi->param('login'),
     cryptpassword => $password,
     realname      => scalar $cgi->param('name'),
+    nickname      => scalar $cgi->param('nickname'),
     disabledtext  => scalar $cgi->param('disabledtext'),
     disable_mail  => scalar $cgi->param('disable_mail'),
     extern_id     => scalar $cgi->param('extern_id'),
@@ -285,6 +287,7 @@ elsif ($action eq 'update') {
 
   if ($editusers || $disableusers) {
     $otherUser->set_name($cgi->param('name'));
+    $otherUser->set_nick($cgi->param('nickname'));
     $otherUser->set_disabledtext($cgi->param('disabledtext'));
     $otherUser->set_disable_mail($cgi->param('disable_mail'));
     $otherUser->set_bounce_count(0) if $cgi->param('reset_bounce');
@@ -390,9 +393,13 @@ elsif ($action eq 'del') {
     undef, $otherUserID);
   $vars->{'cc'} = $dbh->selectrow_array('SELECT COUNT(*) FROM cc WHERE who = ?',
     undef, $otherUserID);
-  $vars->{'bugs_activity'}
-    = $dbh->selectrow_array('SELECT COUNT(*) FROM bugs_activity WHERE who = ?',
-    undef, $otherUserID);
+
+  # Flag changes are in flag_activity, not bugs_activity.
+  $vars->{'bugs_activity'} = $dbh->selectrow_array(
+    'SELECT (SELECT COUNT(*) FROM bugs_activity WHERE who = ?)
+          + (SELECT COUNT(*) FROM flag_activity WHERE who = ? OR setter_id = ?)',
+    undef, ($otherUserID) x 3
+  );
   $vars->{'component_cc'}
     = $dbh->selectrow_array('SELECT COUNT(*) FROM component_cc WHERE user_id = ?',
     undef, $otherUserID);
@@ -521,13 +528,20 @@ elsif ($action eq 'delete') {
   push(@{$bugs{$_->bug_id}->{$_->attach_id || 0}}, $_) foreach @$flags;
   foreach my $bug_id (keys %bugs) {
     foreach my $attach_id (keys %{$bugs{$bug_id}}) {
-      my @old_summaries = Bugzilla::Flag->snapshot($bugs{$bug_id}->{$attach_id});
       $_->_set_requestee() foreach @{$bugs{$bug_id}->{$attach_id}};
-      my @new_summaries = Bugzilla::Flag->snapshot($bugs{$bug_id}->{$attach_id});
-      my ($removed, $added)
-        = Bugzilla::Flag->update_activity(\@old_summaries, \@new_summaries);
-      LogActivityEntry($bug_id, 'flagtypes.name', $removed, $added, $userid,
-        $timestamp, undef, $attach_id);
+      foreach my $flag (@{$bugs{$bug_id}->{$attach_id}}) {
+        Bugzilla::FlagActivity->create({
+          flag_when     => $timestamp,
+          setter_id     => $flag->setter_id,
+          who           => $userid,
+          status        => $flag->status,
+          type_id       => $flag->type_id,
+          flag_id       => $flag->id,
+          requestee_id  => $flag->requestee_id,
+          bug_id        => $bug_id,
+          attachment_id => $attach_id || undef,
+        });
+      }
     }
     $sth_set_bug_timestamp->execute($timestamp, $bug_id);
     $updatedbugs{$bug_id} = 1;
@@ -772,16 +786,7 @@ sub check_user {
   }
   ($otherUser && $otherUser->id) || ThrowCodeError('invalid_user', $vars);
 
-  if (!$user->in_group('admin')) {
-    my $insider_group = Bugzilla->params->{insidergroup};
-    my $can_edit_insider
-      = $user->in_group($insider_group) || $user->in_group('servicedesk');
-    if ($otherUser->in_group('admin')
-      || ($otherUser->in_group($insider_group) && !$can_edit_insider))
-    {
-      ThrowUserError('auth_failure', {action => 'modify', object => 'user'});
-    }
-  }
+  $otherUser->check_can_be_edited();
 
   return $otherUser;
 }

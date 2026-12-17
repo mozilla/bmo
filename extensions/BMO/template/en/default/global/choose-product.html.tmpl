@@ -65,6 +65,7 @@
      input_label      = "Find product and component:"
      format           = format
      cloned_bug_id    = cloned_bug_id
+     creation_callback = creation_callback
      script_name      = target
      anchor_component = is_describe
      auto_focus       = 1
@@ -145,7 +146,8 @@
         <a href="[% basepath FILTER none %][% target FILTER uri %]?full=1
             [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
             [%- IF classification %]&amp;classification=[% classification FILTER uri %][% END -%]
-            [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+            [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+            [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
           <img src="[% basepath FILTER none %]extensions/BMO/web/producticons/other.png" height="64" width="64" alt="">
           <span>Other Products</span>
         </a>
@@ -179,12 +181,14 @@
           <th align="right" valign="top">
           [% IF p.name == "Mozilla PR" AND target == "enter_bug.cgi" AND NOT format AND NOT cgi.param("debug") %]
             <a href="[% basepath FILTER none %][% target FILTER uri %]?product=[% p.name FILTER uri -%]
-                  [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END %]&amp;format=mozpr">
+                  [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
+                  [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]&amp;format=mozpr">
             [% p.name FILTER html %]</a>:&nbsp;
           [% ELSE %]
             <a href="[% basepath FILTER none %][% target FILTER uri %]?product=[% p.name FILTER uri -%]
                   [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
-                  [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+                  [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+                  [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
             [% p.name FILTER html %]</a>:&nbsp;
           [% END %]
           </th>
@@ -205,7 +209,8 @@
 
 [% IF NOT is_describe %]
 <div id="guided">
-  <a href="[% basepath FILTER none %]enter_bug.cgi?format=guided">
+  <a href="[% basepath FILTER none %]enter_bug.cgi?format=guided
+      [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
     <img src="[% basepath FILTER none %]extensions/BMO/web/images/guided.png" width="16" height="16">
     Switch to the [% terms.Bugzilla %] Helper</a> |
   <a href="[% basepath FILTER none %]page.cgi?id=custom_forms.html">Custom [% terms.bug %] entry forms</a>
@@ -226,7 +231,8 @@
           <h3>
             <a href="[% basepath FILTER none %][% target FILTER uri %]?product=[% p.name FILTER uri %]
                 [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
-                [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+                [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+                [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
               <img src="[% basepath FILTER none %]extensions/BMO/web/producticons/[% icon FILTER uri %]" height="64" width="64" alt="">
               <span>[% caption || name FILTER html %]</span>
             </a>

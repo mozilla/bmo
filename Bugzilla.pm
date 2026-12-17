@@ -13,7 +13,7 @@ use warnings;
 
 use Bugzilla::Logging;
 
-our $VERSION = '20260714.1';
+our $VERSION = '20261216.1';
 
 use Bugzilla::Auth;
 use Bugzilla::Auth::Persist::Cookie;
@@ -496,15 +496,6 @@ sub error_mode {
     || (i_am_cgi() ? ERROR_MODE_WEBPAGE : ERROR_MODE_DIE);
 }
 
-# This is used only by Bugzilla::Error to throw errors.
-sub _json_server {
-  my (undef, $newval) = @_;
-  if (defined $newval) {
-    request_cache->{_json_server} = $newval;
-  }
-  return request_cache->{_json_server};
-}
-
 sub usage_mode {
   my ($class, $newval) = @_;
   if (defined $newval) {
@@ -513,12 +504,6 @@ sub usage_mode {
     }
     elsif ($newval == USAGE_MODE_CMDLINE) {
       $class->error_mode(ERROR_MODE_DIE);
-    }
-    elsif ($newval == USAGE_MODE_XMLRPC) {
-      $class->error_mode(ERROR_MODE_DIE_SOAP_FAULT);
-    }
-    elsif ($newval == USAGE_MODE_JSON) {
-      $class->error_mode(ERROR_MODE_JSON_RPC);
     }
     elsif ($newval == USAGE_MODE_EMAIL) {
       $class->error_mode(ERROR_MODE_DIE);
@@ -596,22 +581,24 @@ sub log_user_request {
     unless (i_am_cgi() || i_am_webservice())
     && Bugzilla->params->{log_user_requests};
 
-  my $cgi         = $class->cgi;
-  my $user_id     = $class->user->id;
-  my $request_url = $cgi->request_uri    // '';
-  my $method      = $cgi->request_method // 'GET';
-  my $user_agent  = $cgi->user_agent     // '';
-  my $script_name = $cgi->script_name;
-  my $server      = "web";
+  my $user_id = $class->user->id;
+  my ($request_url, $method, $user_agent, $server);
 
-  if ($script_name =~ /rest\.cgi/) {
-    $server = $script_name =~ /BzAPI/ ? "bzapi" : "rest";
+  # The CGI environment is only emulated for the legacy .cgi routes, so read
+  # the request of a native Mojo API route from the Mojo controller.
+  if ($class->usage_mode == USAGE_MODE_MOJO_REST) {
+    my $req = request_cache->{mojo_controller}->req;
+    $request_url = $req->url->path->to_string;
+    $method      = $req->method;
+    $user_agent  = $req->headers->user_agent // '';
+    $server      = 'rest';
   }
-  elsif ($script_name =~ /xmlrpc\.cgi/) {
-    $server = "xmlrpc";
-  }
-  elsif ($script_name =~ /jsonrpc\.cgi/) {
-    $server = "jsonrpc";
+  else {
+    my $cgi = $class->cgi;
+    $request_url = $cgi->request_uri    // '';
+    $method      = $cgi->request_method // 'GET';
+    $user_agent  = $cgi->user_agent     // '';
+    $server      = $cgi->script_name =~ /rest\.cgi/ ? 'rest' : 'web';
   }
 
   my @params = (
@@ -1053,8 +1040,7 @@ specify this argument, all fields will be returned.
 
 =item C<error_mode>
 
-Call either C<Bugzilla->error_mode(Bugzilla::Constants::ERROR_MODE_DIE)>
-or C<Bugzilla->error_mode(Bugzilla::Constants::ERROR_MODE_DIE_SOAP_FAULT)> to
+Call C<Bugzilla->error_mode(Bugzilla::Constants::ERROR_MODE_DIE)> to
 change this flag's default of C<Bugzilla::Constants::ERROR_MODE_WEBPAGE> and to
 indicate that errors should be passed to error mode specific error handlers
 rather than being sent to a browser and finished with an exit().
@@ -1070,8 +1056,7 @@ usage mode changes.
 
 =item C<usage_mode>
 
-Call either C<Bugzilla->usage_mode(Bugzilla::Constants::USAGE_MODE_CMDLINE)>
-or C<Bugzilla->usage_mode(Bugzilla::Constants::USAGE_MODE_XMLRPC)> near the
+Call C<Bugzilla->usage_mode(Bugzilla::Constants::USAGE_MODE_CMDLINE)> near the
 beginning of your script to change this flag's default of
 C<Bugzilla::Constants::USAGE_MODE_BROWSER> and to indicate that Bugzilla is
 being called in a non-interactive manner.

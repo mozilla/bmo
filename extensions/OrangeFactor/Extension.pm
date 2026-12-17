@@ -30,7 +30,6 @@ sub template_before_process {
 
   return
     unless ($file eq 'bug/show-header.html.tmpl'
-    || $file eq 'bug/edit.html.tmpl'
     || $file eq 'bug_modal/header.html.tmpl'
     || $file eq 'bug_modal/edit.html.tmpl');
   return

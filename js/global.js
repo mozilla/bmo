@@ -277,6 +277,14 @@ const closeBanner = () => {
 window.addEventListener('DOMContentLoaded', focus_main_content, { once: true });
 window.addEventListener('load', detect_blocked_gravatars, { once: true });
 
+// Zoom textareas on focus (zoom_textareas setting, see global/textarea.html.tmpl).
+// Delegated so it covers textareas added after load.
+document.addEventListener('focusin', ({ target }) => {
+  if (target.dataset?.zoomRows) {
+    target.rows = target.dataset.zoomRows;
+  }
+});
+
 window.addEventListener('DOMContentLoaded', () => {
   const announcement = document.getElementById('new_announcement');
   if (announcement) {

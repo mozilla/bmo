@@ -17,7 +17,6 @@ use warnings;
 use Bugzilla::Extension::BugModal::Util qw(date_str_to_time);
 use Bugzilla::User;
 use Bugzilla::Constants;
-use List::MoreUtils qw(any);
 
 # returns an arrayref containing all changes to the bug - comments, field
 # changes, and duplicates
@@ -97,35 +96,48 @@ sub find_activity_id_for_attachment {
 
 sub find_activity_id_for_flag {
   my ($self, $flag) = @_;
-  my $flagtype_name = $flag->type->name;
-  my $date          = $flag->modification_date;
-  my $setter_id     = $flag->setter->id;
-  my $stream        = $self->activity_stream;
+  my $flag_id = $flag->id;
+  my $stream  = $self->activity_stream;
 
-  # unfortunately bugs_activity treats all flag changes as the same field, so
-  # we don't have an object_id to match on
+  if (!exists $self->{activity_cache}->{flag}->{$flag_id}) {
 
-  if (!exists $self->{activity_cache}->{flag}->{$flag->id}) {
-    foreach my $change_set (reverse @$stream) {
+    # flag_activity records each change against the flag's object id, so we
+    # can look up the exact timestamp without relying on flag-type name matching.
+    # The last row of every flag of the bug is loaded in one query.
+    if (!$self->{flag_activity_last}) {
+      my $rows = Bugzilla->dbh->selectall_arrayref(
+        'SELECT flag_id, flag_when, who FROM flag_activity
+          WHERE bug_id = ? ORDER BY id', undef, $self->id
+      );
+      $self->{flag_activity_last} = {map { $_->[0] => [$_->[1], $_->[2]] } @$rows};
+    }
+    my ($flag_when, $who) = @{$self->{flag_activity_last}->{$flag_id} // []};
+
+    # flag_activity only logged review, feedback and needinfo before, so other
+    # flags may have no row: match them as before, on the setter, the
+    # modification date and the flag type name.
+    my $flagtype_name;
+    if (!$flag_when) {
+      ($flag_when, $who, $flagtype_name)
+        = ($flag->modification_date, $flag->setter->id, $flag->type->name);
+    }
+
+  SEARCH: foreach my $change_set (reverse @$stream) {
       foreach my $activity (@{$change_set->{activity}}) {
-
-        # match by user, timestamp, and flag-type name
-        next unless $activity->{who}->id == $setter_id && $activity->{when} eq $date;
+        next unless $activity->{who}->id == $who && $activity->{when} eq $flag_when;
         foreach my $change (@{$activity->{changes}}) {
-          next
-            unless $change->{fieldname} eq 'flagtypes.name'
-            && $change->{flagtype_name} eq $flagtype_name;
-          $self->{activity_cache}->{flag}->{$flag->id} = $change_set->{id};
-          return $change_set->{id};
+          next unless $change->{fieldname} eq 'flagtypes.name';
+          next if defined $flagtype_name && $change->{flagtype_name} ne $flagtype_name;
+          $self->{activity_cache}->{flag}->{$flag_id} = $change_set->{id};
+          last SEARCH;
         }
       }
     }
 
-    # if we couldn't find the flag in bugs_activity it means it was set
-    # during bug creation
-    $self->{activity_cache}->{flag}->{$flag->id} = 'c0';
+    # flag set during bug creation
+    $self->{activity_cache}->{flag}->{$flag_id} //= 'c0';
   }
-  return $self->{activity_cache}->{flag}->{$flag->id};
+  return $self->{activity_cache}->{flag}->{$flag_id};
 }
 
 # comments are processed first, so there's no need to merge into existing entries
@@ -170,7 +182,6 @@ sub _add_activity_to_stream {
 sub _add_comments_to_stream {
   my ($bug, $stream) = @_;
   my $user = Bugzilla->user;
-  my @treeherder_ids = map { $_->id } @{Bugzilla->treeherder_users};
 
   my $raw_comments = $bug->comments();
   foreach my $comment (@$raw_comments) {
@@ -181,12 +192,6 @@ sub _add_comments_to_stream {
       if $comment->body eq ''
       && ($comment->work_time - 0) != 0
       && $user->is_timetracker;
-
-    # treeherder is so spammy we hide its comments by default
-    if (any { $_ == $author_id } @treeherder_ids) {
-      $comment->{collapsed}        = 1;
-      $comment->{collapsed_reason} = $comment->author->name;
-    }
 
     # If comment type is resolved as duplicate, do not add '...marked as
     # duplicate...' string to comment body

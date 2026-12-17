@@ -295,7 +295,7 @@ window.addEventListener('DOMContentLoaded', () => {
   /**
    * Load the data for all the attachments on the current bug.
    * @returns {Promise<object[]>} Attachments.
-   * @see https://bmo.readthedocs.io/en/latest/api/core/v1/attachment.html#get-attachment
+   * @see https://bugzilla.mozilla.org/docs/en/md/api/core/v1/attachment.md#get-attachment
    */
   const loadBugAttachments = async () => {
     const { bugs } = await Bugzilla.API.get(`bug/${bugId}/attachment`, {
@@ -383,11 +383,12 @@ window.addEventListener('DOMContentLoaded', () => {
    * Update the title and action buttons on the header/footer.
    */
   const updateActions = () => {
-    const { summary, deleted, is_patch, is_obsolete, is_private } = currentAttachment;
+    const { summary, deleted, is_patch, is_obsolete, is_hidden, is_private } = currentAttachment;
 
     const title = [
       is_private ? '[private]' : '',
       is_obsolete ? '[obsolete]' : '',
+      is_hidden ? '[hidden]' : '',
       deleted ? '[deleted]' : '',
       is_patch ? '[patch]' : '',
       summary,
@@ -423,6 +424,7 @@ window.addEventListener('DOMContentLoaded', () => {
       file_name,
       content_type,
       is_obsolete,
+      is_hidden,
       is_private,
       is_patch,
       is_binary,
@@ -481,6 +483,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if ($form.isobsolete) {
       $form.isobsolete.checked = is_obsolete;
+    }
+
+    if ($form.ishidden) {
+      $form.ishidden.checked = is_hidden;
     }
 
     // Insider only
@@ -716,6 +722,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const updateComment = () => {
     if ($commentPane) {
       $form.comment.value = '';
+      // Let the text editor know, e.g. to clear the @mention warning
+      $form.comment.dispatchEvent(new InputEvent('input'));
       $form.needinfo.checked = false;
       $form.needinfo_role.value = 'other';
       $form.needinfo_from.value = '';

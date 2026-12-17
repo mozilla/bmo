@@ -112,6 +112,7 @@
     --icon-size-large: 24px;
     --icon-size-medium: 20px;
     --icon-size-small: 16px;
+    --icon-size-x-small: 14px;
 
     /** Global */
     --global-header-height: 48px;
@@ -133,7 +134,8 @@
 
     /** Button */
     --button-border-radius: 4px;
-    --button-padding: 6px 12px;
+    --button-padding-medium: 6px 12px;
+    --button-padding-small: 2px 6px;
     --button-center-padding: 6px;
 
     /** App Header: Dark & Light */
@@ -482,6 +484,38 @@ hr {
     box-sizing: border-box;
     width: 100%;
   }
+
+  table.responsive[hidden],
+  table.responsive:has(td[data-column-label]) thead {
+    display: none;
+  }
+
+  table.responsive:has(td[data-column-label]) tbody {
+    border-top: 1px solid var(--grid-border-color);
+  }
+
+  table.responsive:has(td[data-column-label]) tr {
+    border-bottom: 1px solid var(--grid-border-color);
+    padding: 8px 12px;
+  }
+
+  table.responsive tbody td[data-column-label] {
+    gap: 4px;
+    border: none;
+    padding: 4px 0 4px 90px !important;
+    width: auto;
+    text-align: left;
+  }
+
+  table.responsive tbody td[data-column-label]::before {
+    display: block;
+    float: left;
+    margin-inline: -90px 10px;
+    min-width: 80px;
+    color: var(--secondary-label-color);
+    font-size: var(--font-size-small);
+    content: attr(data-column-label) ':';
+  }
 }
 
 /**
@@ -559,6 +593,7 @@ input[type="checkbox"],
 input[type="email"],
 input[type="password"],
 input[type="radio"],
+input[type="search"],
 input[type="submit"],
 input[type="text"],
 input[type="url"],
@@ -577,6 +612,7 @@ input[type="date"],
 input[type="email"],
 input[type="number"],
 input[type="password"],
+input[type="search"],
 input[type="text"],
 input[type="url"],
 input:not([type]),
@@ -600,6 +636,7 @@ input[type="date"]:focus,
 input[type="email"]:focus,
 input[type="number"]:focus,
 input[type="password"]:focus,
+input[type="search"]:focus,
 input[type="text"]:focus,
 input[type="url"]:focus,
 input:not([type]):focus,
@@ -612,6 +649,7 @@ input[type="date"]:disabled,
 input[type="email"]:disabled,
 input[type="number"]:disabled,
 input[type="password"]:disabled,
+input[type="search"]:disabled,
 input[type="text"]:disabled,
 input[type="url"]:disabled,
 input:not([type]):disabled,
@@ -646,13 +684,14 @@ option:checked {
 }
 
 button,
+a.button,
 input[type="button"],
 input[type="submit"] {
   display: inline-block;
   outline: 0;
   border-radius: var(--button-border-radius);
   border: 1px solid var(--secondary-button-border-color);
-  padding: var(--button-padding);
+  padding: var(--button-padding-medium);
   color: var(--secondary-button-foreground-color);
   background-color: var(--secondary-button-background-color);
   text-align: center;
@@ -686,6 +725,7 @@ button.ghost:disabled {
 }
 
 button:hover,
+a.button:hover,
 input[type="submit"]:hover,
 input[type="button"]:hover {
   border-color: var(--hovered-secondary-button-border-color);
@@ -694,12 +734,14 @@ input[type="button"]:hover {
 }
 
 button:focus-visible,
+a.button:focus-visible,
 input[type="submit"]:focus-visible,
 input[type="button"]:focus-visible {
   border-color: var(--focused-control-border-color);
 }
 
 button:active,
+a.button:active,
 input[type="submit"]:active,
 input[type="button"]:active {
   border-color: var(--pressed-secondary-button-border-color);
@@ -711,7 +753,7 @@ button.primary,
 button:not([type]),
 button[type="submit"]:not(.secondary),
 input[type="submit"]:not(.secondary) {
-  padding: var(--button-padding);
+  padding: var(--button-padding-medium);
   border-color: var(--primary-button-border-color);
   color: var(--primary-button-foreground-color);
   background-color: var(--primary-button-background-color);
@@ -758,6 +800,12 @@ input[type="button"]:disabled {
 
 button .icon {
   pointer-events: none;
+}
+
+button.small,
+input[type="button"].small,
+input[type="submit"].small {
+  padding: var(--button-padding-small) !important;
 }
 
 input[type="checkbox"],
@@ -854,7 +902,7 @@ input[type="radio"]:checked {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--button-padding);
+  padding: var(--button-padding-medium);
   min-width: 1em;
   min-height: 1em;
   text-align: center;
@@ -1408,7 +1456,7 @@ input[type="radio"]:checked {
 }
 
 #header-login .mini-popup :is(a, form) button {
-  padding: var(--button-padding) !important;
+  padding: var(--button-padding-medium) !important;
 }
 
 #header-login .mini-popup :is(button, input:not([type="checkbox"])) {
@@ -1543,6 +1591,7 @@ input[type="radio"]:checked {
  */
 
 #message-container {
+  flex: none;
   text-align: center;
   line-height: var(--line-height-comfortable);
 }
@@ -1771,6 +1820,17 @@ input.requestee {
   color: var(--error-message-foreground-color);
 }
 
+.error-message {
+  margin: 4px;
+  color: var(--error-message-foreground-color);
+  font-size: var(--font-size-small);
+  font-style: italic;
+}
+
+.error-message.hidden {
+  display: none !important;
+}
+
 .throw_error {
   margin: 16px 0;
   border: 1px solid rgb(var(--accent-color-red-1));
@@ -1779,6 +1839,13 @@ input.requestee {
   background-color: var(--primary-region-background-color);
   font-size: var(--font-size-x-large);
   line-height: var(--line-height-comfortable);
+}
+
+[aria-invalid="true"],
+input:user-invalid,
+.attention {
+  border-color: var(--invalid-control-border-color) !important;
+  box-shadow: 0 0 4px var(--error-message-foreground-color) !important;
 }
 
 table.standard {
@@ -2724,6 +2791,29 @@ div.bz_comment_text pre {
   margin: 0;
 }
 
+.markdown-body details {
+  margin-bottom: 10px;
+}
+
+.markdown-body details > *:last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body summary {
+  cursor: pointer;
+}
+
+/* A heading is a block, which would drop it below the disclosure triangle. */
+.markdown-body summary h1,
+.markdown-body summary h2,
+.markdown-body summary h3,
+.markdown-body summary h4,
+.markdown-body summary h5,
+.markdown-body summary h6 {
+  display: inline-block;
+  margin: 0;
+}
+
 .markdown-body ul,
 .markdown-body ol {
   padding-left: 0;
@@ -3103,10 +3193,19 @@ div.bz_comment_text pre {
   cursor: pointer;
 }
 
+.data-table-container thead th .label {
+  vertical-align: 3px;
+}
+
+.data-table-container thead th .icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+}
+
 .data-table-container thead th .icon::before {
   font-size: var(--icon-size-small);
   font-family: var(--icon-font-family);
-  vertical-align: -3px;
 }
 
 .data-table-container thead th[aria-sort="none"] .icon::before {

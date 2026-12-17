@@ -25,6 +25,7 @@
   # target:   the script that displays this template.
   # cloned_bug_id: ID of the bug being cloned.
   # format:   the desired format to display the target.
+  # creation_callback: loopback URL post_bug.cgi redirects to after filing.
   #%]
 
 [% PROCESS global/variables.none.tmpl %]
@@ -57,7 +58,8 @@
       <th align="right" valign="top">
         <a href="[% target %]?product=[% p.name FILTER uri -%]
               [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
-              [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+              [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+              [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
         [% p.name FILTER html %]</a>:&nbsp;
       </th>
 

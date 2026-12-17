@@ -97,6 +97,11 @@ sub get_format {
   $ctype =~ s/[^a-zA-Z\-]//g;
   $format =~ s/[^a-zA-Z\-]//g;
 
+  # Content types are lowercase. Normalise so that e.g. "CSV" cannot miss
+  # the contenttypes lookup or resolve to a template on a case-insensitive
+  # filesystem while bypassing callers' checks against $format->{extension}.
+  $ctype = lc $ctype;
+
   $template .= ($format ? "-$format" : "");
   $template .= ".$ctype.tmpl";
 
@@ -198,8 +203,13 @@ sub quoteUrls {
               ~egox;
 
   # non-mailto protocols
+  # Skip http(s) and ftp URLs without "//" after the scheme (e.g. a mistyped
+  # "https:/example.com/" or "https:example.com/"). Browsers resolve such
+  # hrefs as relative paths on the current site, producing a broken link, so
+  # leave them as text.
   my $safe_protocols = SAFE_URL_REGEXP();
-  $text =~ s~\b($safe_protocols)
+  my $relative_url   = qr{(?:https?|ftp):(?!//)}i;
+  $text =~ s~\b(?!$relative_url)($safe_protocols)
               ~($tmp = html_quote($1)) &&
                ($things[$count++]
                 = "<a target=\"_blank\" rel=\"nofollow noreferrer\" href=\"$tmp\">$tmp</a>") &&
@@ -862,7 +872,7 @@ sub create {
         # And if we're not in the WebService, wrap the message.
         # (Wrapping the message in the WebService is unnecessary
         # and causes awkward things like \n's appearing in error
-        # messages in JSON-RPC.)
+        # API error messages.)
         unless (i_am_webservice()) {
           $var = wrap_comment($var, 72);
         }
@@ -970,12 +980,11 @@ sub create {
       # Allow templates to get the absolute path of the URLBase value
       'basepath' => sub { return Bugzilla->localconfig->basepath; },
 
-      # Allow templates to access docs URL with users' preferred language
+      # Base URL of the in-app docs viewer (Bugzilla::App::Controller::Docs).
+      # Link to the .md paths under docs/en/md; legacy .html links only
+      # redirect when a .md exists at the same path.
       'docs_urlbase' => sub {
-        my $language     = Bugzilla->current_language;
-        my $docs_urlbase = Bugzilla->params->{'docs_urlbase'};
-        $docs_urlbase =~ s/\%lang\%/$language/;
-        return $docs_urlbase;
+        return Bugzilla->localconfig->basepath . 'docs/en/md/';
       },
 
       # Check whether the URL is safe.
@@ -1047,16 +1056,23 @@ sub create {
       'default_authorizer' => sub { return Bugzilla::Auth->new() },
 
       'socorro_lens_url' => sub {
-        my ($sigs) = @_;
+        my ($sigs, $crash_data_url) = @_;
 
         # strip [@ ] from sigs
         my @sigs = map {/^\[\@\s*(.+?)\s*\]$/} @$sigs;
 
         return '' unless @sigs;
 
+        my @query = ('id' => 'socorro-lens.html', 's' => join("\\", @sigs));
+
+        # Pass the search URL to socorro-lens for filtering.
+        push @query, 'url' => $crash_data_url
+          if defined $crash_data_url
+          && $crash_data_url =~ m{^https://crash-stats\.mozilla\.org/search/\?};
+
         # use a URI object to encode the query string part.
         my $uri = URI->new(Bugzilla->localconfig->urlbase . 'page.cgi');
-        $uri->query_form({'id' => 'socorro-lens.html', 's' => join("\\", @sigs)});
+        $uri->query_form(\@query);
         return $uri;
       },
     },

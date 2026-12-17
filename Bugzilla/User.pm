@@ -25,7 +25,7 @@ use Bugzilla::BugUserLastVisit;
 
 use DateTime::TimeZone;
 use List::Util qw(max);
-use List::MoreUtils qw(any);
+use List::MoreUtils qw(any uniq);
 use Scalar::Util qw(blessed);
 use Storable qw(dclone);
 use URI;
@@ -101,7 +101,7 @@ use constant VALIDATORS => {
   disabledtext             => \&_check_disabledtext,
   login_name               => \&check_login_name_for_creation,
   realname                 => \&_check_realname,
-  nickname                 => \&_check_realname,
+  nickname                 => \&_check_nickname,
   extern_id                => \&_check_extern_id,
   is_enabled               => \&_check_is_enabled,
   password_change_required => \&Bugzilla::Object::check_boolean,
@@ -124,7 +124,6 @@ sub UPDATE_COLUMNS {
     password_change_reason
     mfa
     mfa_required_date
-    nickname
     bounce_count
     modification_ts
   );
@@ -281,8 +280,17 @@ sub update {
 
   my $group_changes = delete $self->{_group_changes};
 
-  my $changes = $self->SUPER::update(@_);
-  my $dbh     = Bugzilla->dbh;
+  my $dbh = Bugzilla->dbh;
+
+  # One transaction, so the nickname claim commits with the rest of the save.
+  $dbh->bz_start_transaction();
+  my ($changes, $old_self) = $self->SUPER::update(@_);
+  $self->_update_nickname($changes, $old_self->{nickname});
+  $dbh->bz_commit_transaction();
+
+  # The evictions above ran before this commit. Drop any old row cached since.
+  Bugzilla->memcached->clear({table => 'profiles', id => $self->id});
+  
   $self->_update_groups($group_changes, $changes);
 
   if (exists $changes->{login_name}) {
@@ -411,6 +419,27 @@ sub _check_password {
 
 sub _check_realname { return trim($_[1]) || ''; }
 
+# "No nickname" is NULL, not '', so profiles_nickname_idx can be UNIQUE.
+sub _check_nickname {
+  my ($invocant, $nick) = @_;
+  $nick = trim($nick);
+  return undef if !defined $nick || $nick eq '';
+
+  # The characters an @mention can match (see _extract_mentions in the
+  # Needinfo extension). It drops a trailing "." or "|", so none may end one.
+  ThrowUserError('nickname_invalid', {nickname => $nick})
+    if $nick !~ /^[\p{IsAlnum}|._-]*[\p{IsAlnum}_-]$/ || length $nick > 255;
+
+  my $id = ref $invocant ? $invocant->id : 0;
+  my ($taken)
+    = Bugzilla->dbh->selectrow_array(
+    'SELECT 1 FROM profiles WHERE nickname = ? AND userid != ?',
+    undef, $nick, $id);
+  ThrowUserError('nickname_taken', {nickname => $nick}) if $taken;
+
+  return $nick;
+}
+
 sub _check_is_enabled {
   my ($invocant, $is_enabled, undef, $params) = @_;
 
@@ -480,27 +509,57 @@ sub set_login {
   delete $self->{nick};
 }
 
-sub _generate_nickname {
-  my ($name, $login, $id) = @_;
-  my ($nick) = extract_nicks($name);
-  if (!$nick) {
-    $nick = "";
+# profiles_nickname_idx is UNIQUE, but _check_nickname's taken check can
+# race a concurrent save choosing the same nickname. So nickname is left out of
+# UPDATE_COLUMNS and written here on its own with UPDATE IGNORE: a nickname
+# taken in the meantime is skipped, leaving NULL (no nickname), instead of a
+# duplicate-key error aborting the whole save. Only nickname is written, so
+# that index's conflict is the only error IGNORE can hide. Returns the
+# nickname actually stored.
+sub _claim_nickname {
+  my ($self, $nick) = @_;
+  my $dbh = Bugzilla->dbh;
+
+  my $claimed;
+  $dbh->bz_start_transaction();
+  $dbh->do('UPDATE profiles SET nickname = NULL WHERE userid = ?',
+    undef, $self->id);
+  if (defined $nick) {
+    $dbh->do(
+      $dbh->sql_update_ignore . ' profiles SET nickname = ? WHERE userid = ?',
+      undef, $nick, $self->id);
+    ($claimed)
+      = $dbh->selectrow_array('SELECT nickname FROM profiles WHERE userid = ?',
+      undef, $self->id);
   }
-  my ($count)
-    = Bugzilla->dbh->selectrow_array(
-    'SELECT COUNT(*) FROM profiles WHERE nickname = ? AND userid != ?',
-    undef, $nick, $id);
-  if ($count) {
-    $nick = "";
-  }
-  return $nick;
+  $dbh->bz_commit_transaction();
+
+  Bugzilla->memcached->clear({table => 'profiles', id => $self->id});
+  $self->_object_cache_remove({id => $self->id});
+  $self->_object_cache_remove({name => $self->name}) if $self->name;
+
+  return $self->{nickname} = $claimed;
+}
+
+# Writes a changed nickname for update(), recording it in $changes and the
+# audit log the way Bugzilla::Object::update does for other columns. $old is
+# the nickname from the row SUPER::update loaded. This runs after the
+# object_end_of_update hook, so hook consumers don't see nickname changes.
+sub _update_nickname {
+  my ($self, $changes, $old) = @_;
+  return if ($old // '') eq ($self->{nickname} // '');
+
+  my $new = $self->_claim_nickname($self->{nickname});
+  return if ($old // '') eq ($new // '');
+
+  $changes->{nickname} = [$old, $new];
+  $self->audit_log({nickname => [$old, $new]}) if $self->AUDIT_UPDATES;
 }
 
 sub set_name {
   my ($self, $name) = @_;
   $self->set('realname', $name);
   delete $self->{identity};
-  $self->set('nickname', _generate_nickname($name, $self->login, $self->id));
 }
 
 sub set_nick {
@@ -672,6 +731,7 @@ sub update_last_seen_date {
 
 # Accessors for user attributes
 sub name           { $_[0]->{realname}; }
+sub nickname       { $_[0]->{nickname}; }
 sub login          { $_[0]->{login_name}; }
 sub extern_id      { $_[0]->{extern_id}; }
 sub email          { $_[0]->login . Bugzilla->params->{'emailsuffix'}; }
@@ -684,6 +744,27 @@ sub last_seen_date { $_[0]->{last_seen_date}; }
 sub modification_ts          { $_[0]->{modification_ts}; }
 sub password_change_required { $_[0]->{password_change_required}; }
 sub password_change_reason   { $_[0]->{password_change_reason}; }
+
+# Ensure the current user is allowed to administer this account. Users who are
+# not admins cannot edit admins, and cannot edit members of the insider group
+# unless they have insider or service desk access.
+sub check_can_be_edited {
+  my $self = shift;
+  my $user = Bugzilla->user;
+  return if $user->in_group('admin');
+
+  if ($self->in_group('admin')) {
+    ThrowUserError('auth_failure', {action => 'modify', object => 'user'});
+  }
+
+  my $insider_group = Bugzilla->params->{insidergroup};
+  return unless $insider_group;
+
+  return if $user->in_group($insider_group) || $user->in_group('servicedesk');
+  if ($self->in_group($insider_group)) {
+    ThrowUserError('auth_failure', {action => 'modify', object => 'user'});
+  }
+}
 
 sub reminder_count {
   my $self = shift;
@@ -822,7 +903,7 @@ sub nick {
   my $self = shift;
 
   return "" unless $self->id;
-  return $self->{nickname} if $self->{nickname};
+  return $self->{nickname} if length $self->{nickname};
   return $self->{nick} //= (split(/@/, $self->login, 2))[0];
 }
 
@@ -1530,13 +1611,7 @@ sub visible_bugs {
         {param => $orig_id, function => 'Bugzilla::User->visible_bugs'});
     }
 
-    my $sth;
-
-    # Speed up the can_see_bug case.
-    if (scalar(@check_ids) == 1) {
-      $sth = $self->{_sth_one_visible_bug};
-    }
-    $sth ||= $dbh->prepare(
+    my $sth = $dbh->prepare(
 
       # This checks for groups that the bug is in that the user
       # *isn't* in. Then, in the Perl code below, we check if
@@ -1548,12 +1623,14 @@ sub visible_bugs {
       # same result for bug_group_map.bug_id (so DISTINCT filters
       # out duplicate rows).
       "SELECT DISTINCT bugs.bug_id, reporter, assigned_to, qa_contact,
-                    reporter_accessible, cclist_accessible, cc.who,
-                    bug_group_map.bug_id
+                    components.triage_owner_id, reporter_accessible,
+                    cclist_accessible, cc.who, bug_group_map.bug_id
                FROM bugs
                     LEFT JOIN cc
                               ON cc.bug_id = bugs.bug_id
                                  AND cc.who = $user_id
+                    LEFT JOIN components
+                              ON bugs.component_id = components.id
                     LEFT JOIN bug_group_map
                               ON bugs.bug_id = bug_group_map.bug_id
                                  AND bug_group_map.group_id NOT IN ("
@@ -1561,19 +1638,23 @@ sub visible_bugs {
               WHERE bugs.bug_id IN (' . join(',', ('?') x @check_ids) . ')
                     AND creation_ts IS NOT NULL '
     );
-    if (scalar(@check_ids) == 1) {
-      $self->{_sth_one_visible_bug} = $sth;
-    }
 
     $sth->execute(@check_ids);
     my $use_qa_contact = Bugzilla->params->{'useqacontact'};
+
+    # Triage owners can see all bugs in their component, but only if they are
+    # also a member of the mozilla-employee-confidential group.
+    my $use_triage_owner = $self->is_employee_confidential;
     while (my $row = $sth->fetchrow_arrayref) {
-      my ($bug_id, $reporter, $owner, $qacontact, $reporter_access, $cclist_access,
-        $isoncclist, $missinggroup)
-        = @$row;
+      my (
+        $bug_id,        $reporter,     $owner,
+        $qacontact,     $triage_owner, $reporter_access,
+        $cclist_access, $isoncclist,   $missinggroup
+      ) = @$row;
       $visible_cache->{$bug_id}
         ||= ((($reporter == $user_id) && $reporter_access)
-          || ($use_qa_contact && $qacontact && ($qacontact == $user_id))
+          || ($use_qa_contact   && $qacontact    && ($qacontact == $user_id))
+          || ($use_triage_owner && $triage_owner && ($triage_owner == $user_id))
           || ($owner == $user_id)
           || ($isoncclist && $cclist_access)
           || !$missinggroup) ? 1 : 0;
@@ -1581,6 +1662,48 @@ sub visible_bugs {
   }
 
   return [grep { $visible_cache->{blessed $_ ? $_->id : $_} } @$bugs];
+}
+
+# SQL equivalent of visible_bugs(), for filtering inside a query (e.g. before
+# a LIMIT) rather than afterwards. Keep the two in sync.
+sub visible_bugs_sql {
+  my ($self, $alias) = @_;
+  $alias ||= 'bugs';
+  my $user_id = $self->id;
+
+  # Public bugs, or bugs whose groups the user is all a member of.
+  my @terms = (
+    "NOT EXISTS (SELECT 1 FROM bug_group_map
+                  WHERE bug_group_map.bug_id = $alias.bug_id
+                    AND NOT ("
+      . $self->groups_in_sql('bug_group_map.group_id') . '))'
+  );
+
+  # Authenticated; users directly associated with the bug have visibility.
+  if ($user_id) {
+    push @terms,
+      "$alias.reporter_accessible = 1 AND $alias.reporter = $user_id",
+      "$alias.assigned_to = $user_id",
+      "$alias.cclist_accessible = 1
+       AND EXISTS (SELECT 1 FROM cc
+                    WHERE cc.bug_id = $alias.bug_id AND cc.who = $user_id)";
+    if (Bugzilla->params->{'useqacontact'}) {
+      push @terms, "$alias.qa_contact = $user_id";
+    }
+
+    # Triage owners can see all bugs in their component, but only if they are
+    # also a member of the mozilla-employee-confidential group.
+    if ($self->is_employee_confidential) {
+      push @terms,
+        "EXISTS (SELECT 1 FROM components
+                  WHERE components.id = $alias.component_id
+                    AND components.triage_owner_id = $user_id)";
+    }
+  }
+
+  # Like visible_bugs(), never treat unfinished bugs as visible.
+  return "($alias.creation_ts IS NOT NULL AND (("
+    . join(') OR (', @terms) . ')))';
 }
 
 sub clear_product_cache {
@@ -2088,8 +2211,8 @@ sub can_bless {
 
 sub match {
 
-  # Generates a list of users whose login name (email address) or real name
-  # matches a substring or wildcard.
+  # Generates a list of users whose login name (email address), real name
+  # or nickname matches a substring or wildcard.
   # This is also called if matches are disabled (for error checking), but
   # in this case only the exact match code will end up running.
 
@@ -2124,7 +2247,8 @@ sub match {
     $query
       .= "WHERE ("
       . $dbh->sql_istrcmp('login_name', '?', "LIKE") . " OR "
-      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . ") ";
+      . $dbh->sql_istrcmp('realname',   '?', "LIKE") . " OR "
+      . $dbh->sql_istrcmp('nickname',   '?', "LIKE") . ") ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
         .= "AND isbless = 0 "
@@ -2136,7 +2260,7 @@ sub match {
 
     # Execute the query, retrieve the results, and make them into
     # User objects.
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr, $wildstr));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($wildstr) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   else {    # try an exact match
@@ -2161,7 +2285,8 @@ sub match {
     $query
       .= " WHERE ("
       . $dbh->sql_iposition('?', 'login_name') . " > 0" . " OR "
-      . $dbh->sql_iposition('?', 'realname')
+      . $dbh->sql_iposition('?', 'realname') . " > 0" . " OR "
+      . $dbh->sql_iposition('?', 'nickname')
       . " > 0) ";
     if (Bugzilla->params->{'usevisibilitygroups'}) {
       $query
@@ -2171,7 +2296,7 @@ sub match {
     }
     $query .= " AND is_enabled = 1 "  if $exclude_disabled;
     $query .= $dbh->sql_limit($limit) if $limit;
-    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str, $str));
+    my $user_ids = $dbh->selectcol_arrayref($query, undef, ($str) x 3);
     @users = @{Bugzilla::User->new_from_list($user_ids)};
   }
   return \@users;
@@ -2364,6 +2489,17 @@ sub match_field {
   # Skip confirmation if we were told to, or if we don't need to confirm.
   if ($behavior == MATCH_SKIP_CONFIRM || !$need_confirm) {
     return wantarray ? ($retval, \@non_conclusive_fields) : $retval;
+  }
+
+  # A web service client can't be shown the confirmation page, which asks
+  # about the fields with no match or several matches, and, with
+  # confirmuniqueusermatch, the ones with a single match that isn't exact.
+  if (i_am_webservice()) {
+    my @fields
+      = $params->{'confirmuniqueusermatch'}
+      ? keys %$matches
+      : uniq @non_conclusive_fields;
+    ThrowUserError('user_match_too_many', {fields => [sort @fields]});
   }
 
   my $template = Bugzilla->template;
@@ -2580,6 +2716,16 @@ sub is_insider {
   return $self->{'is_insider'};
 }
 
+sub is_employee_confidential {
+  my $self = shift;
+
+  if (!defined $self->{'is_employee_confidential'}) {
+    $self->{'is_employee_confidential'}
+      = $self->in_group('mozilla-employee-confidential') ? 1 : 0;
+  }
+  return $self->{'is_employee_confidential'};
+}
+
 sub is_global_watcher {
   my $self = shift;
 
@@ -2667,19 +2813,31 @@ sub create {
   my ($class, $params) = @_;
   my $dbh = Bugzilla->dbh;
 
+  # Checked before the transaction so a refused nickname leaves none open.
+  # Inserted as NULL and claimed after the INSERT; see _claim_nickname.
+  my $nickname = $class->_check_nickname($params->{nickname});
+  $params->{nickname} = undef;
+
   $dbh->bz_start_transaction();
-  $params->{nickname}
-    = _generate_nickname($params->{realname}, $params->{login_name}, 0);
 
   my $modification_ts = $dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
   $params->{modification_ts} = $modification_ts;
 
   my $user = $class->SUPER::create($params);
+  $user->_claim_nickname($nickname) if defined $nickname;
 
   # Turn on all email for the new user
   require Bugzilla::BugMail;
   my %relationships = Bugzilla::BugMail::relationships();
   foreach my $rel (keys %relationships) {
+
+    # Flag relationships bypass wants_bug_mail() entirely (bug 1883428),
+    # so email_setting rows for them are never consulted.
+    next
+      if $rel == REL_FLAG_REQUESTEE
+      || $rel == REL_FLAG_REQUESTER
+      || $rel == REL_FLAG_TYPE_CC;
+
     foreach my $event (POS_EVENTS, NEG_EVENTS) {
 
       # These "exceptions" define the default email preferences.
@@ -3205,10 +3363,10 @@ otherwise.
 
 =item C<nick>
 
-Returns a user "nickname" -- i.e. a shorter, not-necessarily-unique name by
-which to identify the user. Currently the part of the user's email address
-before the at sign (@), but that could change, especially if we implement
-usernames not dependent on email address.
+Returns a user "nickname" -- i.e. a shorter name by which to identify the
+user. This is the nickname the user set on their account, which is unique,
+or else the part of the user's email address before the at sign (@), which
+is not.
 
 =item C<authorizer>
 
@@ -3308,6 +3466,13 @@ at all.
 =item C<can_see_bug(bug_id)>
 
 Determines if the user can see the specified bug.
+
+=item C<visible_bugs_sql($alias)>
+
+Returns an SQL boolean expression that is true for rows of the C<bugs> table
+(aliased as C<$alias>, default C<bugs>) that the user can see. It applies the
+same rules as C<visible_bugs>, so callers can filter restricted bugs out
+before ranking or limiting results in SQL.
 
 =item C<can_see_product(product_name)>
 
@@ -3481,6 +3646,10 @@ for flag mail.
 
 Returns true if the user can access private comments and attachments,
 i.e. if the 'insidergroup' parameter is set and the user belongs to this group.
+
+=item C<is_employee_confidential>
+
+Returns true if the user belongs to the 'mozilla-employee-confidential' group.
 
 =item C<is_global_watcher>
 

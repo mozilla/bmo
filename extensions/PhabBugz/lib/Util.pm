@@ -31,17 +31,23 @@ use Mojo::JSON      qw(encode_json);
 use base qw(Exporter);
 
 our @EXPORT = qw(
+  cc_triage_owner
   create_revision_attachment
   get_attachment_revisions
   get_bug_role_phids
+  get_revision_attachment
   intersect
   is_attachment_phab_revision
+  is_auto_assign_excluded
   is_bug_assigned
+  remove_noop_transactions
   request
   set_attachment_approval_flags
+  set_bug_assignee
   set_phab_user
   set_reviewer_rotation
   set_intermittent_reviewers
+  should_auto_assign_revision
 );
 
 use constant LEGACY_APPROVAL_MAPPING => {
@@ -68,11 +74,14 @@ sub set_attachment_approval_flags {
     'needs-revision'  => '-',
   };
 
+  # Abandoning withdraws the uplift request, whoever the changer is.
+  my $is_abandoned = $revision->status eq 'abandoned';
+
   # Find the current review status of the revision changer
   my $status          = undef;
   my $reviewer_status = undef;
 
-  if ($is_new) {
+  if ($is_new || $is_abandoned) {
     $reviewer_status = $revision->status;
     $status          = $revision_status_flag_map->{$reviewer_status};
   }
@@ -129,6 +138,13 @@ sub set_attachment_approval_flags {
     # Ignore for all flags except the approval flag.
     next if $flag->name ne $approval_flag_name;
 
+    # The changer is usually the author, who cannot set `-`, so phab-bot sets it.
+    if ($is_abandoned) {
+      INFO("Revision is abandoned. Set existing `$approval_flag_name` flag to `-`.");
+      push @old_flags, {id => $flag->id, status => $status};
+      last;
+    }
+
     # Set the flag to it's new status. If it already has that status,
     # it will be a non-change. We also need to check to make sure the
     # flag change is allowed.
@@ -154,7 +170,8 @@ sub set_attachment_approval_flags {
 
   # If we didn't find an existing approval flag to update, add it now.
   # Also check to make sure we have permission to create the flag.
-  if (!@old_flags && $status ne 'X') {
+  # Abandoned revisions never create a flag, they only reject an existing one.
+  if (!@old_flags && $status ne 'X' && !$is_abandoned) {
     if ($approval_flag) {
 
   # If setting to + then at least one accepted reviewer needs to be a release manager.
@@ -184,23 +201,37 @@ sub set_attachment_approval_flags {
   $attachment->set_flags(\@old_flags, \@new_flags);
 }
 
+sub _revision_uri {
+  my ($revision) = @_;
+  my $phab_base_uri = Bugzilla->params->{phabricator_base_uri};
+  ThrowUserError('invalid_phabricator_uri') unless $phab_base_uri;
+  return $phab_base_uri . 'D' . $revision->id;
+}
+
+# Returns the bug's attachment pointing at the given revision, or undef if the
+# revision has not been attached to this bug yet.
+sub get_revision_attachment {
+  state $check = compile(Bug, Revision);
+  my ($bug, $revision) = $check->(@_);
+
+  my $revision_uri = _revision_uri($revision);
+  return
+    first { trim($_->data) eq $revision_uri }
+    grep { is_attachment_phab_revision($_) } @{$bug->attachments};
+}
+
 sub create_revision_attachment {
   state $check = compile(Bug, Revision, Str, User);
   my ($bug, $revision, $timestamp, $submitter) = $check->(@_);
 
-  my $phab_base_uri = Bugzilla->params->{phabricator_base_uri};
-  ThrowUserError('invalid_phabricator_uri') unless $phab_base_uri;
-
-  my $revision_uri = $phab_base_uri . "D" . $revision->id;
-
   # Check for previous attachment with same revision id.
   # If one matches then return it instead. This is fine as
   # BMO does not contain actual diff content.
-  my @review_attachments
-    = grep { is_attachment_phab_revision($_) } @{$bug->attachments};
-  my $attachment = first { trim($_->data) eq $revision_uri } @review_attachments;
+  my $attachment = get_revision_attachment($bug, $revision);
 
   if (!defined $attachment) {
+    my $revision_uri = _revision_uri($revision);
+
     # No attachment is present, so we can now create new one
 
     if (!$timestamp) {
@@ -254,6 +285,40 @@ sub intersect {
   return grep { exists($e{$_}) } @{$list2};
 }
 
+# Adds the component triage owner to the CC list of a private bug so that they
+# become a subscriber of its private revisions. Triage owners can see private
+# bugs in their component only while they are members of the
+# mozilla-employee-confidential group (see Bugzilla::User::visible_bugs), so
+# the same restriction applies here. The CC change is not saved; the caller is
+# responsible for calling $bug->update.
+sub cc_triage_owner {
+  state $check = compile(Bug);
+  my ($bug) = $check->(@_);
+
+  return if !@{$bug->groups_in};
+
+  my $triage_owner = $bug->component_obj->triage_owner;
+  return
+       if !$triage_owner
+    || !$triage_owner->is_enabled
+    || !$triage_owner->is_employee_confidential;
+
+  try {
+    $bug->add_cc($triage_owner);
+    INFO( 'Added triage owner '
+        . $triage_owner->login
+        . ' to CC list of bug '
+        . $bug->id);
+  }
+  catch {
+    WARN( 'Unable to add triage owner '
+        . $triage_owner->login
+        . ' to CC list of bug '
+        . $bug->id
+        . ": $_");
+  };
+}
+
 sub get_bug_role_phids {
   state $check = compile(Bug);
   my ($bug) = $check->(@_);
@@ -273,6 +338,85 @@ sub is_bug_assigned {
   return $_[0]->assigned_to->email ne 'nobody@mozilla.org';
 }
 
+# Returns true if the given Bugzilla::User's login is present in the
+# `phabricator_auto_assign_exclude_list` parameter. This is used to prevent
+# automatically assigning a bug to automation accounts (e.g. Hackbot) that
+# author Phabricator revisions.
+sub is_auto_assign_excluded {
+  my ($user) = @_;
+  my $list = Bugzilla->params->{phabricator_auto_assign_exclude_list};
+  return 0 unless $list;
+  my $login = lc $user->login;
+  return any { lc(trim($_)) eq $login } split /[\s,]+/, $list;
+}
+
+# Decide whether a Phabricator revision change should auto-assign its bug to
+# the current revision author. Kept as a pure predicate (no Bugzilla state) so
+# the assignment logic can be unit tested. Expects a hashref with:
+#   bug_assigned            - bug already has a real assignee
+#   is_abandoned            - revision status is 'abandoned'
+#   submitter_excluded      - current author is in the exclude list
+#   leave_open_intermittent - bug has both leave-open + intermittent-failure
+#   has_reviews             - revision has reviewers assigned
+#   is_commandeer           - this change is a commandeer transaction
+#   prior_author_excluded   - the original revision author was excluded
+# A revision normally auto-assigns only once it has reviewers. A commandeer is
+# allowed to bypass the reviewer requirement, but only when the revision was
+# originally authored by an excluded account (e.g. Hackbot); otherwise ordinary
+# commandeers of reviewer-less revisions would start auto-assigning bugs.
+sub should_auto_assign_revision {
+  my ($args) = @_;
+  return 0 if $args->{bug_assigned};
+  return 0 if $args->{is_abandoned};
+  return 0 if $args->{submitter_excluded};
+  return 0 if $args->{leave_open_intermittent};
+  return 1 if $args->{has_reviews};
+  return 1 if $args->{is_commandeer} && $args->{prior_author_excluded};
+  return 0;
+}
+
+# Assign the bug to the current revision author when appropriate (see
+# should_auto_assign_revision for the rules). The caller is responsible for
+# committing the change via $bug->update. `$story_text` is the Phabricator feed
+# story text, used to detect commandeer transactions.
+sub set_bug_assignee {
+  my ($revision, $bug, $story_text) = @_;
+  $story_text //= '';
+
+  # Locate the BMO attachment representing this revision so we can tell who
+  # originally authored it. The attacher is recorded when the attachment is
+  # created and persists across a commandeer, so it identifies the original
+  # (possibly excluded, e.g. Hackbot) author even after the revision author
+  # has changed.
+  my $attachment = get_revision_attachment($bug, $revision);
+
+  my $submitter = $revision->author->bugzilla_user;
+
+  return
+    unless should_auto_assign_revision({
+    bug_assigned       => is_bug_assigned($bug),
+    is_abandoned       => ($revision->status eq 'abandoned'),
+    submitter_excluded => is_auto_assign_excluded($submitter),
+    has_reviews        => scalar @{$revision->reviews},
+    is_commandeer      => ($story_text =~ /\s+commandeered\s+D\d+/ ? 1 : 0),
+    prior_author_excluded =>
+      ($attachment ? is_auto_assign_excluded($attachment->attacher) : 0),
+    leave_open_intermittent => (
+           $bug->has_keyword('leave-open')
+        && $bug->has_keyword('intermittent-failure')
+    ),
+    });
+
+  INFO('Assigning bug ' . $bug->id . ' to ' . $submitter->email);
+  $bug->set_assigned_to($submitter);
+  if (any { $bug->status->name eq $_ } 'NEW', 'UNCONFIRMED') {
+    INFO('Setting bug ' . $bug->id . ' to ASSIGNED');
+    $bug->set_bug_status('ASSIGNED');
+  }
+
+  return;
+}
+
 sub is_attachment_phab_revision {
   state $check = compile(Attachment);
   my ($attachment) = $check->(@_);
@@ -288,23 +432,52 @@ sub get_attachment_revisions {
 
   return unless @attachments;
 
-  my @revision_ids;
+  # The attachment filename only names a revision and can be edited by the
+  # attacher or editbugs users. Phabricator's bugzilla.bug-id is the real
+  # binding, so only return revisions that belong to this bug.
+  my @revisions;
   foreach my $attachment (@attachments) {
     my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-    next if !$revision_id;
-    push(@revision_ids, int($revision_id));
-  }
+    if (!$revision_id) {
+      WARN('Skipping '
+          . $attachment->filename
+          . ' on bug '
+          . $bug->id
+          . '. Filename should be fixed.');
+      next;
+    }
 
-  return unless @revision_ids;
-
-  my @revisions;
-  foreach my $revision_id (@revision_ids) {
     my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-      {ids => [$revision_id]});
-    push @revisions, $revision if $revision;
+      {ids => [int($revision_id)]});
+    next if !$revision;
+
+    if (($revision->bug_id // '') ne $bug->id) {
+      WARN('Skipping attachment '
+          . $attachment->id
+          . ' on bug '
+          . $bug->id
+          . ": revision D$revision_id belongs to bug "
+          . ($revision->bug_id // 'none'));
+      next;
+    }
+
+    push @revisions, $revision;
   }
 
   return \@revisions;
+}
+
+# Drops add/remove transactions with no values from a Conduit edit. A `.set`
+# with an empty list is kept as it clears the field.
+sub remove_noop_transactions {
+  my ($transactions) = @_;
+  return [
+    grep {
+      !(   $_->{type} =~ /\.(?:add|remove)$/
+        && ref $_->{value} eq 'ARRAY'
+        && !@{$_->{value}})
+    } @$transactions
+  ];
 }
 
 sub request {

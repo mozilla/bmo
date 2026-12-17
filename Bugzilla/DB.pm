@@ -25,14 +25,18 @@ use Bugzilla::Error;
 use Bugzilla::DB::Schema;
 use Bugzilla::Version;
 
+use Digest::MD5;
+use Encode qw(encode_utf8);
 use List::Util qw(max);
-use Scalar::Util qw(weaken);
+use Scalar::Util qw(refaddr weaken);
+use Time::HiRes ();
 use Storable qw(dclone);
 use English qw(-no_match_vars);
 use Module::Runtime qw(require_module);
 
-has 'connector' => (is => 'lazy', handles => [qw( dbh )]);
+has 'connector' => (is => 'lazy');
 has 'model'     => (is => 'lazy');
+
 has [qw(dsn user pass attrs)] => (is => 'ro', required => 1);
 
 around 'attrs' => sub {
@@ -51,6 +55,35 @@ around 'attrs' => sub {
 
   return $attrs;
 };
+
+# Longest time (seconds) a checked handle is reused without asking
+# DBIx::Connector again. Only matters for long-running processes; web
+# requests re-check at the start of every request.
+use constant DBH_CHECK_INTERVAL => 5;
+
+# DBIx::Connector->dbh pings the server on every call, and every proxied DBI
+# method below calls dbh(), so a single page used to send hundreds of pings.
+# Reuse the handle the connector last returned, re-checking it once per
+# request (the request cache is cleared before each one), after a fork, when
+# the handle is no longer active, or after DBH_CHECK_INTERVAL seconds.
+sub dbh {
+  my ($self) = @_;
+  my $cache = Bugzilla->request_cache->{bz_db_checked_dbh} //= {};
+  my $entry = $cache->{refaddr $self};
+  my $now   = Time::HiRes::time();
+
+  if ( $entry
+    && $entry->{pid} == $PID
+    && $entry->{dbh}{Active}
+    && $now - $entry->{checked} < DBH_CHECK_INTERVAL)
+  {
+    return $entry->{dbh};
+  }
+
+  my $dbh = $self->connector->dbh;
+  $cache->{refaddr $self} = {dbh => $dbh, pid => $PID, checked => $now};
+  return $dbh;
+}
 
 # Install proxy methods to the DBI object.
 # We can't use handles() as DBIx::Connector->dbh has to be called each
@@ -1479,24 +1512,49 @@ sub _bz_init_schema_storage {
 
 =cut
 
+# Handles outlive requests, so check the stored schema once per request (the
+# request cache is cleared before each one) to see changes checksetup.pl made
+# in another process. The check reads only a small digest from memcached; the
+# full row is fetched and re-parsed only when the digest differs.
 sub _bz_real_schema {
-  my ($self) = @_;
-  return $self->{private_real_schema} if exists $self->{private_real_schema};
+  my ($self)  = @_;
+  my $schema  = $self->{private_real_schema};
+  my $checked = Bugzilla->request_cache->{bz_real_schema_checked} //= {};
+  return $schema if $schema && $checked->{refaddr $self};
+  $checked->{refaddr $self} = 1;
 
-  my $bz_schema;
-  unless ($bz_schema = Bugzilla->memcached->get({key => 'bz_schema'})) {
-    $bz_schema
-      = $self->selectrow_arrayref("SELECT schema_data, version FROM bz_schema");
-    Bugzilla->memcached->set({key => 'bz_schema', value => $bz_schema});
+  my $row;
+  my $digest = Bugzilla->memcached->get({key => 'bz_schema_digest'});
+  if (!defined $digest) {
+    $row    = $self->_bz_stored_schema_row;
+    $digest = _bz_schema_digest(@$row);
+    Bugzilla->memcached->set({key => 'bz_schema_digest', value => $digest});
+  }
+  return $schema if $schema && $digest eq $self->{private_real_schema_digest};
+
+  $row //= $self->_bz_stored_schema_row;
+  $self->{private_real_schema} = $self->_bz_schema->deserialize_abstract(@$row);
+  $self->{private_real_schema_digest} = _bz_schema_digest(@$row);
+
+  return $self->{private_real_schema};
+}
+
+sub _bz_stored_schema_row {
+  my ($self) = @_;
+  my $row;
+  unless ($row = Bugzilla->memcached->get({key => 'bz_schema'})) {
+    $row = $self->selectrow_arrayref("SELECT schema_data, version FROM bz_schema");
+    Bugzilla->memcached->set({key => 'bz_schema', value => $row});
   }
 
   (die "_bz_real_schema tried to read the bz_schema table but it's empty!")
-    if !$bz_schema;
+    if !$row;
+  return $row;
+}
 
-  $self->{private_real_schema}
-    = $self->_bz_schema->deserialize_abstract($bz_schema->[0], $bz_schema->[1]);
-
-  return $self->{private_real_schema};
+sub _bz_schema_digest {
+  my ($data, $version) = @_;
+  return Digest::MD5->new->add($version, "\n", encode_utf8($data))->hexdigest;
 }
 
 =item C<_bz_store_real_schema()>
@@ -1539,8 +1597,11 @@ sub _bz_store_real_schema {
   $sth->bind_param(1, $store_me, $self->BLOB_TYPE);
   $sth->bind_param(2, $schema_version);
   $sth->execute();
+  $self->{private_real_schema_digest}
+    = _bz_schema_digest($store_me, $schema_version);
 
   Bugzilla->memcached->clear({key => 'bz_schema'});
+  Bugzilla->memcached->clear({key => 'bz_schema_digest'});
 }
 
 # For bz_populate_enum_tables
@@ -2014,6 +2075,26 @@ Abstract method, should be overridden by database specific code.
 
 Formatted SQL for limiting number of rows returned from query
 with optional offset (e.g. LIMIT 1, 1) (scalar)
+
+=back
+
+=item C<sql_update_ignore>
+
+=over
+
+=item B<Description>
+
+Returns the leading keywords of an UPDATE that skips rows whose new
+values would violate a unique key, instead of raising an error.
+
+Abstract method, should be overridden by database specific code.
+
+=item B<Params> (none)
+
+=item B<Returns>
+
+SQL to start such an UPDATE, followed by the table name
+(e.g. UPDATE IGNORE) (scalar)
 
 =back
 

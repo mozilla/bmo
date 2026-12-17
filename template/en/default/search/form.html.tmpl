@@ -355,7 +355,7 @@ TUI_hide_default('custom_search_query');
       </select>
       <input
         name="email[% n %]"
-        class="email [% "bz_autocomplete_user" IF feature_enabled('jsonrpc') && Param('ajax_user_autocompletion') %]"
+        class="email [% "bz_autocomplete_user" IF Param('ajax_user_autocompletion') %]"
         id="email[% n %]"
         value="[% default.email.$n FILTER html %]">
     </div>
@@ -398,7 +398,7 @@ TUI_hide_default('custom_search_query');
     <input name="chfieldto" size="10" id="chfieldto" value="[% default.chfieldto.0 FILTER html %]" placeholder="Now">
     <button type="button" class="calendar_button relative"
             aria-controls="chfieldto"><span>Calendar</span></button>
-    <small class="field_help">(YYYY-MM-DD or <a href="[% docs_urlbase FILTER html %]using/finding.html#relative-dates">relative dates</a>)</small>
+    <small class="field_help">(YYYY-MM-DD or <a href="[% docs_urlbase FILTER html %]using/finding.md#searching-on-relative-dates">relative dates</a>)</small>
   </li>
 </ul>
 

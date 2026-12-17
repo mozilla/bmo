@@ -15,6 +15,7 @@ use Bugzilla::Attachment;
 use Bugzilla::Constants;
 use Bugzilla::Field;
 use Bugzilla::Flag;
+use Bugzilla::FlagActivity;
 use Bugzilla::FlagType;
 use Bugzilla::Hook;
 use Bugzilla::Keyword;
@@ -607,7 +608,7 @@ sub possible_duplicates {
   my $products   = $params->{products} || [];
   my $limit      = $params->{limit} || MAX_POSSIBLE_DUPLICATES;
   $limit    = MAX_POSSIBLE_DUPLICATES if $limit > MAX_POSSIBLE_DUPLICATES;
-  $products = [$products]             if !ref($products) eq 'ARRAY';
+  $products = [$products]             if !ref($products) || ref($products) ne 'ARRAY';
 
   my $orig_limit = $limit;
   detaint_natural($limit)
@@ -651,6 +652,10 @@ sub possible_duplicates {
   my $product_ids = join(',', map { $_->id } @$products);
   my $product_sql = $product_ids ? "AND product_id IN ($product_ids)" : "";
 
+  # Exclude bugs the user cannot see *before* ranking, so restricted bugs
+  # can't take result slots and leak summary matches.
+  my $security_sql = 'AND ' . $user->visible_bugs_sql('bugs');
+
   # Because we collapse duplicates, we want to get slightly more bugs
   # than were actually asked for.
   my $sql_limit = $limit + 5;
@@ -660,7 +665,7 @@ sub possible_duplicates {
                 ($relevance_sql) AS relevance
            FROM bugs
                 INNER JOIN bugs_fulltext ON bugs.bug_id = bugs_fulltext.bug_id
-          WHERE ($where_sql) $product_sql
+          WHERE ($where_sql) $product_sql $security_sql
        ORDER BY relevance DESC, bug_id DESC " . $dbh->sql_limit($sql_limit),
     {Slice => {}}
   );
@@ -676,11 +681,12 @@ sub possible_duplicates {
     push(@actual_dupe_ids, $push_id);
   }
   @actual_dupe_ids = uniq @actual_dupe_ids;
-  if (scalar @actual_dupe_ids > $limit) {
-    @actual_dupe_ids = @actual_dupe_ids[0 .. ($limit - 1)];
-  }
 
+  # Duplicate targets may still be restricted, so filter before truncating.
   my $visible = $user->visible_bugs(\@actual_dupe_ids);
+  if (scalar @$visible > $limit) {
+    $visible = [@$visible[0 .. ($limit - 1)]];
+  }
   return $class->new_from_list($visible);
 }
 
@@ -1221,6 +1227,7 @@ sub update {
   # XXX Eventually, when bugs_activity is able to track the dupe_id,
   # this code should go below the duplicates-table-updating code below.
   foreach my $field (keys %$changes) {
+    next if $field eq 'flagtypes.name';    # now tracked in flag_activity
     my $change = $changes->{$field};
     my $from   = defined $change->[0] ? $change->[0] : '';
     my $to     = defined $change->[1] ? $change->[1] : '';
@@ -2740,6 +2747,11 @@ sub set_all {
   # do that here, because if they *did* change the assignee, qa, or CC,
   # then we don't want to check the original ones, only the new ones.
   $self->_check_strict_isolation() if $product_changed;
+
+  # BMO - allow extensions to validate the final values. Unlike
+  # object_end_of_set_all, this runs after custom fields have been set.
+  Bugzilla::Hook::process('bug_end_of_set_all',
+    {bug => $self, params => $params});
 }
 
 # Helper for set_all that helps with fields that have an "add/remove"
@@ -3032,7 +3044,12 @@ sub _set_product {
 
       if (!$verified) {
         $vars{verify_bug_groups} = 1;
-        $vars{old_groups}        = $invalid_groups
+
+        # Every bug in @idlist is moved by this page, not just $self, so the
+        # group checkboxes have to reflect all of them (bug 2062223).
+        $vars{bug_group_status}
+          = $self->get_group_membership_status({bug_ids => \@idlist});
+        $vars{old_groups} = $invalid_groups
           || $self->get_invalid_groups({bug_ids => \@idlist, product => $product});
       }
 
@@ -3421,15 +3438,23 @@ sub remove_group {
       ThrowUserError('group_invalid_removal', $args);
     }
 
-    # OtherControl people can remove groups only during a product change,
-    # and only when they are non-Mandatory and non-NA.
+    # You have to be a member of a group to remove it from a bug.
+    #
+    # A product change used to relax this for non-members whose othercontrol
+    # was Shown or Default, which let anyone who could see a restricted bug
+    # through a role (assignee or QA contact) declassify it by bundling a
+    # product change into the same update as an explicit groups.remove. The
+    # ControlMap table in Bugzilla::Constants only gives othercontrol authority
+    # to restrict a bug to the group on entry, never to lift a restriction that
+    # is already in place, so there is nothing for the product change to
+    # relax here (bug 2062223).
+    #
+    # Automatic cleanup of groups that are invalid in the destination product
+    # is unaffected: _set_product() removes those only after switching
+    # product_obj, so group_is_valid() above is already false for them and this
+    # whole block is skipped.
     if (!Bugzilla->user->in_group($group->name)) {
-      if (!$self->{_old_product_name}
-        || $controls->{othercontrol} == CONTROLMAPMANDATORY
-        || $controls->{othercontrol} == CONTROLMAPNA)
-      {
-        ThrowUserError('group_invalid_removal', $args);
-      }
+      ThrowUserError('group_invalid_removal', $args);
     }
   }
 
@@ -4543,29 +4568,25 @@ sub delta_ts_non_bot {
     }
   }
 
-  # Grab the latest timestamp for comments and bug changes that was not made by
-  # one of the accounts in the bot skip list. Return the greatest of the two values.
+  # Grab the latest timestamp for comments, bug changes and flag changes that
+  # was not made by one of the accounts in the bot skip list.
   if (my $bot_ids_string = $cache->{bot_ids_string}) {
-    my %time_map;
-    my @result = $dbh->selectrow_array(
-      "SELECT bug_when, UNIX_TIMESTAMP(bug_when)
-         FROM bugs_activity
-        WHERE bug_id = ? AND who NOT IN ($bot_ids_string)
-        ORDER BY bug_when DESC LIMIT 1",
-      undef, $self->id
+    my $flag_newer = Bugzilla::FlagActivity->after_cutoff_sql('flag_activity');
+    ($self->{delta_ts_non_bot}) = $dbh->selectrow_array(
+      "SELECT MAX(bug_when)
+         FROM (SELECT MAX(bug_when) AS bug_when
+                 FROM bugs_activity
+                WHERE bug_id = ? AND who NOT IN ($bot_ids_string)
+               UNION ALL
+               SELECT MAX(bug_when) AS bug_when
+                 FROM longdescs
+                WHERE bug_id = ? AND who NOT IN ($bot_ids_string)
+               UNION ALL
+               SELECT MAX(flag_when) AS bug_when
+                 FROM flag_activity
+                WHERE bug_id = ? AND who NOT IN ($bot_ids_string)
+                      AND $flag_newer) tmp", undef, ($self->id) x 3
     );
-    $time_map{$result[1]} = $result[0] if @result;
-    @result = $dbh->selectrow_array(
-      "SELECT bug_when, UNIX_TIMESTAMP(bug_when)
-         FROM longdescs
-        WHERE bug_id = ? AND who NOT IN ($bot_ids_string)
-        ORDER BY bug_when DESC LIMIT 1",
-      undef, $self->id
-    );
-    $time_map{$result[1]} = $result[0] if @result;
-
-    my $max_epoch = max keys %time_map;
-    $self->{delta_ts_non_bot} = $time_map{$max_epoch};
   }
 
   return $self->{delta_ts_non_bot};
@@ -4841,8 +4862,24 @@ sub GetBugActivity {
     $suppwhere = "AND COALESCE(attachments.isprivate, 0) = 0";
   }
 
+  my $flag_suppjoins = "";
+  my $flag_suppwhere = "";
+  if (!$user->is_insider) {
+    $flag_suppjoins
+      = "LEFT JOIN attachments fa_att ON fa_att.attach_id = fsa.attachment_id";
+    $flag_suppwhere = "AND COALESCE(fa_att.isprivate, 0) = 0";
+  }
+
+  my $flag_attachpart = "";
+  if ($attach_id) {
+    $flag_attachpart = "AND fsa.attachment_id = ?";
+  }
+
   my $bug_when
     = $dbh->sql_date_format('bugs_activity.bug_when', '%Y-%m-%d %H:%i:%s');
+
+  my $ba_before_cutoff
+    = Bugzilla::FlagActivity->bugs_activity_before_cutoff_sql('bugs_activity');
 
   # Use an outer table so alias column `bug_when` will work within the `where`
   # clause. Also use `DISTINCT` to suppress duplicated changes weirdly made at
@@ -4866,6 +4903,7 @@ sub GetBugActivity {
     INNER JOIN profiles
             ON profiles.userid = bugs_activity.who
          WHERE bugs_activity.bug_id = ?
+               AND $ba_before_cutoff
                $attachpart
                $suppwhere ";
 
@@ -4902,6 +4940,50 @@ sub GetBugActivity {
         ";
     push @args, $bug_id;
   }
+
+  my $flag_bug_when = $dbh->sql_date_format('fsa.flag_when', '%Y-%m-%d %H:%i:%s');
+  my $flag_newer    = Bugzilla::FlagActivity->after_cutoff_sql('fsa');
+  my $flag_last     = Bugzilla::FlagActivity->last_of_request_sql('fsa');
+  my $flag_prev_id  = Bugzilla::FlagActivity->previous_id_sql('fsa');
+  my $flag_removed_req
+    = $dbh->sql_string_concat('ft.name', q{'?('}, 'preq.login_name', q{')'});
+  my $flag_removed = $dbh->sql_string_concat('ft.name', 'prev.status');
+  my $flag_added_req
+    = $dbh->sql_string_concat('ft.name', q{'?('}, 'req.login_name', q{')'});
+  my $flag_added = $dbh->sql_string_concat('ft.name', 'fsa.status');
+  $query .= "
+        UNION ALL
+        SELECT 'flagtypes.name' AS field_name,
+               fsa.id AS activity_id,
+               fsa.attachment_id AS attach_id,
+               $flag_bug_when AS bug_when,
+               CASE WHEN prev.id IS NULL THEN ''
+                    WHEN prev.status = '?' AND preq.login_name IS NOT NULL
+                         THEN $flag_removed_req
+                    ELSE $flag_removed
+               END AS removed,
+               CASE WHEN fsa.status = 'X' THEN ''
+                    WHEN fsa.status = '?' AND req.login_name IS NOT NULL
+                         THEN $flag_added_req
+                    ELSE $flag_added
+               END AS added,
+               changer.login_name AS who,
+               NULL AS comment_id
+          FROM flag_activity fsa
+          JOIN flagtypes ft ON ft.id = fsa.type_id
+          JOIN profiles changer ON changer.userid = fsa.who
+          LEFT JOIN profiles req ON req.userid = fsa.requestee_id
+          LEFT JOIN flag_activity prev ON prev.id = $flag_prev_id
+          LEFT JOIN profiles preq ON preq.userid = prev.requestee_id
+          $flag_suppjoins
+         WHERE fsa.bug_id = ?
+               AND $flag_newer
+               AND $flag_last
+               $flag_attachpart
+               $flag_suppwhere
+      ";
+  push @args, $bug_id;
+  push @args, $attach_id if $attach_id;
 
   $query .= ") AS OUTER_TABLE";
 
@@ -5202,6 +5284,28 @@ sub get_invalid_groups {
     (@idlist, $product->id, CONTROLMAPNA, CONTROLMAPNA)
   );
   return Bugzilla::Group->new_from_list($gids);
+}
+
+# Returns { group_id => 'all' | 'some' } describing how many of the given bugs
+# are currently restricted to each group; groups no bug is in are absent. The
+# verify-new-product page uses this so a product move never silently drops a
+# restriction that only some of the selected bugs carry (bug 2062223).
+sub get_group_membership_status {
+  my ($invocant, $params) = @_;
+  my @idlist = @{$params->{bug_ids}};
+  return {} unless @idlist;
+  my $rows = Bugzilla->dbh->selectall_arrayref(
+    'SELECT group_id, COUNT(DISTINCT bug_id)
+           FROM bug_group_map
+          WHERE bug_id IN (' . join(',', ('?') x @idlist) . ')
+       GROUP BY group_id', undef, @idlist
+  );
+  my %status;
+  foreach my $row (@$rows) {
+    my ($group_id, $bug_count) = @$row;
+    $status{$group_id} = $bug_count == scalar(@idlist) ? 'all' : 'some';
+  }
+  return \%status;
 }
 
 ################################################################################

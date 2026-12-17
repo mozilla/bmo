@@ -20,7 +20,7 @@ use Bugzilla::User;
 use Date::Format;
 use Date::Parse;
 use File::Basename;
-use Digest::SHA qw(hmac_sha256_base64);
+use Digest::SHA qw(hmac_sha256_base64 hmac_sha256_hex);
 use Encode;
 use JSON qw(encode_json decode_json);
 
@@ -29,8 +29,9 @@ use base qw(Exporter);
 @Bugzilla::Token::EXPORT = qw(issue_api_token issue_session_token
   issue_short_lived_session_token
   check_token_data delete_token
-  issue_hash_token check_hash_token
+  issue_hash_token check_hash_token hash_token_time
   issue_hash_sig   check_hash_sig
+  issue_login_cookie hash_login_cookie
   set_token_extra_data get_token_extra_data);
 
 # 128 bits password:
@@ -231,6 +232,10 @@ sub issue_hash_token {
   $data ||= [];
   $time ||= time();
 
+  # The time must be purely numeric, otherwise fields could be shifted
+  # across the '*' separators below to forge a token for another user.
+  die "Invalid hash token time: $time" unless $time =~ /^\d+\z/a;
+
   # For the user ID, use the actual ID if the user is logged in.
   # Otherwise, use the remote IP, in case this is for something
   # such as creating an account or logging in.
@@ -254,17 +259,21 @@ sub issue_hash_token {
   return $time . '-' . $token;
 }
 
+# Returns the issue time from a hash token, or undef if the token is not
+# a purely numeric time followed by a base64url HMAC.
+sub hash_token_time {
+  my ($token) = @_;
+  return undef unless defined $token && $token =~ /^(\d+)-[\w-]+\z/a;
+  return $1;
+}
+
 sub check_hash_token {
   my ($token, $data) = @_;
   $data ||= [];
-  my ($time, $expected_token);
 
-  if ($token) {
-    ($time, undef) = split(/-/, $token);
-
-    # Regenerate the token based on the information we have.
-    $expected_token = issue_hash_token($data, $time);
-  }
+  # Regenerate the token based on the information we have.
+  my $time           = hash_token_time($token);
+  my $expected_token = defined $time ? issue_hash_token($data, $time) : '';
 
   if (!$token
     || $expected_token ne $token
@@ -336,6 +345,24 @@ sub GenerateUniqueToken {
     $duplicate = $sth->fetchrow_array;
   }
   return $token;
+}
+
+# The logincookies table only ever holds a keyed hash of each login cookie,
+# so a copy of the table cannot be replayed as a browser session. The UNIQUE
+# index on logincookies.cookie enforces uniqueness. With 128 bits of
+# randomness a collision is not a practical concern.
+sub issue_login_cookie {
+  my $cookie = generate_random_password(TOKEN_LENGTH);
+  return ($cookie, hash_login_cookie($cookie));
+}
+
+sub hash_login_cookie {
+  my ($cookie) = @_;
+  my $data = 'login_cookie:' . ($cookie // '');
+
+  # The cookie comes from the browser, so it may hold any characters.
+  utf8::encode($data) if utf8::is_utf8($data);
+  return hmac_sha256_hex($data, Bugzilla->localconfig->site_wide_secret);
 }
 
 # Cancels a previously issued token and notifies the user.
@@ -668,6 +695,26 @@ Bugzilla::Token - Provides different routines to manage tokens.
               $column (optional): The column to look at for uniqueness (default: token).
 
  Returns:     A token which is unique in $column.
+
+=item C<issue_login_cookie()>
+
+ Description: Generates a new random login cookie for a browser session.
+
+ Params:      None.
+
+ Returns:     A list of the raw cookie, to send to the browser, and its
+              hash, to store in the logincookies table. The raw cookie
+              must never be written to the database.
+
+=item C<hash_login_cookie($cookie)>
+
+ Description: Computes the value stored in logincookies.cookie for a raw
+              login cookie: a hex HMAC-SHA256 keyed with site_wide_secret.
+              Changing site_wide_secret therefore logs out every session.
+
+ Params:      $cookie - The raw login cookie, as sent by the browser.
+
+ Returns:     A 64 character lowercase hex string.
 
 =item C<Cancel($token, $cancelaction, $vars)>
 

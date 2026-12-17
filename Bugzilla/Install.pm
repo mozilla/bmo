@@ -173,6 +173,14 @@ sub SETTINGS {
       category => 'Email Notifications'
     },
 
+    # 2026-11-25 dkl@mozilla.com -- Bug 2097284
+    {
+      name     => 'bugmail_flag_prefix',
+      options  => ['on', 'off'],
+      default  => 'off',
+      category => 'Email Notifications'
+    },
+
     # 2013-07-26 joshi_sunil@in.com -- Bug 669535
     {
       name     => 'possible_duplicates',
@@ -187,12 +195,6 @@ sub SETTINGS {
       options  => ['on', 'off'],
       default  => 'on',
       category => 'Reviews and Needinfo'
-    },
-    {
-      name     => 'api_key_only',
-      options  => ['on', 'off'],
-      default  => 'off',
-      category => 'API'
     },
     {
       name     => 'autosize_comments',
@@ -311,6 +313,12 @@ sub update_settings {
   foreach my $params (@settings) {
     add_setting($params);
   }
+
+  # 2026-11-29 -- Bug 2099092
+  remove_setting('api_key_only');
+
+  # 2026-12-09 -- Bug 2103512
+  remove_setting('inline_history');
 }
 
 sub update_system_groups {
@@ -590,7 +598,8 @@ Contains information about Settings, used by L</update_settings()>.
 
 =item C<update_settings()>
 
-Description: Adds and updates Settings for users.
+Description: Adds and updates Settings for users, and removes
+             obsolete ones along with any user choices for them.
 
 Params:      none
 

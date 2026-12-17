@@ -40,7 +40,7 @@ check_page_load($sel, q{http://HOSTNAME/editgroups.cgi});
 $sel->title_is("Edit Groups");
 $sel->click_ok("link=Master");
 check_page_load($sel,
-  q{http://HOSTNAME/editgroups.cgi?action=changeform&group=32});
+  q{http://HOSTNAME/editgroups.cgi?action=changeform&group=33});
 $sel->title_is("Change Group: Master");
 my $group_url = $sel->get_location();
 $group_url =~ /group=(\d+)$/;
@@ -299,8 +299,11 @@ $sel->is_text_present_ok(
 $sel->is_element_present_ok(
   '//input[@type="checkbox" and @name="groups" and @value="QA-Selenium-TEST"]');
 ok(
-  !$sel->is_editable(
-    '//input[@type="checkbox" and @name="groups" and @value="QA-Selenium-TEST"]'),
+  $sel->driver->execute_script(q{
+    return document.querySelector(
+      'input[type="checkbox"][name="groups"][value="QA-Selenium-TEST"]'
+    ).disabled;
+  }),
   "QA-Selenium-TEST group not editable"
 );
 ok(

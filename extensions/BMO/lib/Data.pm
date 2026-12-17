@@ -107,7 +107,7 @@ tie(
     "Infrastructure & Operations" => ["RelOps", "RelOps: Puppet", "DCOps",],
   },
   qr/^cf_office$/ => {"mozilla.org" => ["Server Operations: Desktop Issues"],},
-  qr/^cf_crash_signature$/ => {
+  qr/^cf_crash_(?:signature|data_url)$/ => {
     "Add-on SDK"                                    => [],
     "addons.mozilla.org"                            => [],
     "Android Background Services"                   => [],
@@ -160,17 +160,20 @@ tie(
   },
   qr/^cf_due_date$/ => {
     "bugzilla.mozilla.org"        => [],
+    "Calendar"                    => [],
     "Community Building"          => [],
     "Data & BI Services Team"     => [],
     "Data Compliance"             => [],
     "Developer Engagement"        => [],
     "Firefox"                     => ["Security: Review Requests"],
     "Infrastructure & Operations" => [],
+    "MailNews Core"               => [],
     "Marketing"                   => [],
     "mozilla.org"                 => ["Security Assurance: Review Request"],
     "Mozilla Metrics"             => [],
     "Mozilla PR"                  => [],
     "Mozilla Reps"                => [],
+    "Thunderbird"                 => [],
   },
   qr/^cf_locale$/ =>
     {"Mozilla Localizations" => ['Other'], "www.mozilla.org" => [],},

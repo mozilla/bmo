@@ -33,7 +33,8 @@
     <th align="right">
       <a href="[% target FILTER uri %]?classification=__all
             [% IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
-            [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+            [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+            [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
       All</a>:
     </th>
 
@@ -48,7 +49,8 @@
     <th align="right">
       <a href="[% target FILTER uri %]?classification=[% class.name FILTER uri -%]
             [%- IF cloned_bug_id %]&amp;cloned_bug_id=[% cloned_bug_id FILTER uri %][% END -%]
-            [%- IF format %]&amp;format=[% format FILTER uri %][% END %]">
+            [%- IF format %]&amp;format=[% format FILTER uri %][% END -%]
+            [%- IF creation_callback %]&amp;creation_callback=[% creation_callback FILTER uri %][% END %]">
       [% class.name FILTER html %]</a>:
     </th>
 

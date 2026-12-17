@@ -155,6 +155,10 @@ sub update {
 
   # Clear existing flags for bugs/attachments in categories no longer on
   # the list of inclusions or that have been added to the list of exclusions.
+  # force_retarget() doesn't touch the bug row, so nothing else sends bugmail
+  # for the flags it clears here; remember the affected bugs and send it once
+  # the transaction has committed (bug 1883428).
+  my %retargeted_bug_ids;
   my $flag_ids = $dbh->selectcol_arrayref(
     'SELECT DISTINCT flags.id
                                                FROM flags
@@ -170,6 +174,7 @@ sub update {
                                                 AND i.type_id IS NULL', undef,
     $self->id
   );
+  $retargeted_bug_ids{$_} = 1 foreach @{_bug_ids_for_flags($flag_ids)};
   Bugzilla::Flag->force_retarget($flag_ids);
 
   $flag_ids = $dbh->selectcol_arrayref(
@@ -186,6 +191,7 @@ sub update {
                                                   OR e.component_id IS NULL)',
     undef, $self->id
   );
+  $retargeted_bug_ids{$_} = 1 foreach @{_bug_ids_for_flags($flag_ids)};
   Bugzilla::Flag->force_retarget($flag_ids);
 
   # Silently remove requestees from flags which are no longer
@@ -209,7 +215,38 @@ sub update {
     {type => $self, changed => $changes});
 
   $dbh->bz_commit_transaction();
+
+  _send_retargeted_bugmail([sort { $a <=> $b } keys %retargeted_bug_ids]);
+
   return $changes;
+}
+
+# An inclusion/exclusion edit can touch many bugs, so queue the bugmail
+# rather than run a full Send() per bug inside the request. One job per bug:
+# a job has to finish within the mailer's grab_for, and a retry re-mails the
+# recipients of its bugs that were already sent.
+sub _send_retargeted_bugmail {
+  my ($bug_ids) = @_;
+  return if !@$bug_ids;
+
+  if (Bugzilla->get_param_with_override('use_mailer_queue')) {
+    Bugzilla->job_queue->insert('bug_mail_send',
+      {bug_ids => [$_], changer_id => Bugzilla->user->id})
+      foreach @$bug_ids;
+    return;
+  }
+
+  # Bugzilla::BugMail uses this module, so load it lazily.
+  require Bugzilla::BugMail;
+  Bugzilla::BugMail::Send($_, {changer => Bugzilla->user}) foreach @$bug_ids;
+}
+
+sub _bug_ids_for_flags {
+  my ($flag_ids) = @_;
+  return [] if !@$flag_ids;
+  my $dbh = Bugzilla->dbh;
+  return $dbh->selectcol_arrayref(
+    'SELECT DISTINCT bug_id FROM flags WHERE ' . $dbh->sql_in('id', $flag_ids));
 }
 
 ###############################
@@ -450,6 +487,16 @@ must be in order to request or clear a flag.
 
 Returns the number of flags belonging to the flagtype.
 
+=item C<has_activity>
+
+Returns 1 if the flagtype has rows in flag_activity, 0 otherwise. Such a
+flagtype cannot be deleted, as its rows would be deleted with it.
+
+=item C<remove_from_db>
+
+Deletes the flagtype. Throws C<flag_type_has_activity> if it has rows in
+flag_activity.
+
 =item C<inclusions>
 
 Return a hash of product/component IDs and names
@@ -492,6 +539,25 @@ sub request_group {
     $self->{'request_group'} = new Bugzilla::Group($self->{'request_group_id'});
   }
   return $self->{'request_group'};
+}
+
+# flag_activity is the only record of the changes to the type's flags, and its
+# rows are deleted with the type: such a type can only be deactivated.
+sub has_activity {
+  my $self = shift;
+  my $dbh  = Bugzilla->dbh;
+  $self->{'has_activity'}
+    //= $dbh->selectrow_array(
+    'SELECT 1 FROM flag_activity WHERE type_id = ? ' . $dbh->sql_limit(1),
+    undef, $self->id) ? 1 : 0;
+  return $self->{'has_activity'};
+}
+
+sub remove_from_db {
+  my $self = shift;
+  ThrowUserError('flag_type_has_activity', {flagtype => $self})
+    if $self->has_activity;
+  $self->SUPER::remove_from_db(@_);
 }
 
 sub flag_count {

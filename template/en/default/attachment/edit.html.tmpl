@@ -143,6 +143,12 @@
                 <label for="isobsolete">obsolete</label>
             </div>
 
+            <div id="attachment_ishidden">
+              <input type="checkbox" id="ishidden" name="ishidden" value="1"
+                     [%+ 'checked="checked"' IF attachment.ishidden %]>
+                <label for="ishidden">hidden by default</label>
+            </div>
+
             [% IF user.is_insider %]
               <div id="attachment_isprivate">
                 <input type="checkbox" id="isprivate" name="isprivate" value="1"

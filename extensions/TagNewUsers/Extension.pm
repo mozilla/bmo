@@ -16,7 +16,7 @@ use base qw(Bugzilla::Extension);
 use Bugzilla::Field;
 use Bugzilla::User;
 use Bugzilla::Install::Util qw(indicate_progress);
-use Bugzilla::WebService::Util qw(filter_wants);
+use Bugzilla::API::V1::Util qw(filter_wants);
 
 use Date::Parse;
 use Scalar::Util qw(blessed);
@@ -71,6 +71,13 @@ sub install_update_db {
       if (!$when) {
         ($when) = $dbh->selectrow_array(
           "SELECT bug_when FROM bugs_activity WHERE who=? ORDER BY bug_when "
+            . $dbh->sql_limit(1),
+          undef, $user_id
+        );
+      }
+      if (!$when) {
+        ($when) = $dbh->selectrow_array(
+          "SELECT flag_when FROM flag_activity WHERE who=? ORDER BY flag_when "
             . $dbh->sql_limit(1),
           undef, $user_id
         );
@@ -232,7 +239,9 @@ sub mailer_before_send {
   my ($self, $args) = @_;
   my $email = $args->{email};
 
-  my ($bug_id)       = ($email->header('Subject') =~ /^[^\d]+(\d+)/);
+  # The bug ID comes from its header: the subject can lead with a flag
+  # event, whose name can hold digits (bug 2097284).
+  my $bug_id         = $email->header('X-Bugzilla-ID');
   my $changer_login  = $email->header('X-Bugzilla-Who');
   my $changed_fields = $email->header('X-Bugzilla-Changed-Fields');
 

@@ -24,6 +24,7 @@ use Bugzilla::BugUrl;
 use Bugzilla::Field;
 
 use Date::Parse;
+use Digest::SHA qw(sha256_hex);
 use Date::Format;
 use IO::File;
 use List::Util qw(max uniq);
@@ -738,8 +739,9 @@ sub update_table_definitions {
     {TYPE => 'varchar(22)', NOTNULL => 1, PRIMARYKEY => 1});
 
   # 2015-08-20 dylan@mozilla.com - Bug 1196092
-  $dbh->bz_alter_column('logincookies', 'cookie',
-    {TYPE => 'varchar(22)', NOTNULL => 1});
+  # The cookie column used to be set to varchar(22) here. It now holds an
+  # HMAC of the cookie, and _hash_login_cookies() does that conversion.
+  _hash_login_cookies();
   $dbh->bz_add_index('logincookies', 'logincookies_cookie_idx',
     {TYPE => 'UNIQUE', FIELDS => ['cookie']});
   $dbh->bz_add_column('logincookies', 'id',
@@ -772,13 +774,20 @@ sub update_table_definitions {
   # 2016-09-01 dkl@mozilla.com - Bug 1268317
   $dbh->bz_add_column('components', 'triage_owner_id', {TYPE => 'INT3'});
 
+  # The [:nick] backfill runs only when the column is first added: since bug
+  # 2103680 users set nicknames themselves, and a rerun would undo clearing one.
+  my $backfill_nicknames = !$dbh->bz_column_info('profiles', 'nickname');
   $dbh->bz_add_column('profiles', 'nickname',
     {TYPE => 'varchar(255)', NOTNULL => 1, DEFAULT => "''"});
   $dbh->bz_add_index('profiles', 'profiles_nickname_idx', [qw(nickname)]);
 
   $dbh->bz_add_index('profiles', 'profiles_realname_ft_idx',
     {TYPE => 'FULLTEXT', FIELDS => ['realname']});
-  _migrate_nicknames();
+
+  # Bug 2089200 - dkl@mozilla.com - must run before _migrate_nicknames(),
+  # which claims nicknames and so needs '' already turned into NULL.
+  _make_nicknames_unique();
+  _migrate_nicknames() if $backfill_nicknames;
 
   # Bug 1354589 - dkl@mozilla.com
   _populate_oauth2_scopes();
@@ -843,6 +852,35 @@ sub update_table_definitions {
 
   # Bug 1949556 - dkl@mozilla.com
   $dbh->bz_add_index('audit_log', 'audit_log_object_id_idx', ['object_id']);
+
+  # Bug 2088705 - xavier.lhour@gmail.com
+  # Before _migrate_flag_state_activity, which copies into this column.
+  _add_flag_activity_who();
+
+  # Bug 2085398 - xavier.lhour@gmail.com
+  # After _add_flag_activity_who, which fills the rows without it.
+  _set_flag_activity_who_not_null();
+
+  # Bug 2085398 - xavier.lhour@gmail.com
+  _set_flag_activity_requestee_fk_set_null();
+
+  # Bug 1806896 - xavier.lhour@gmail.com
+  _migrate_flag_state_activity();
+
+  # Bug 2092676 - xavier.lhour@gmail.com
+  _add_user_api_keys_hash();
+
+  # Bug 2085398 - xavier.lhour@gmail.com
+  # After _migrate_flag_state_activity, so that flags with copied rows are
+  # skipped.
+  _add_flag_activity_start_rows();
+
+  # Bug 2060356 - dkl@mozilla.com
+  _remove_duo_recovery_codes();
+
+  # Bug 2100813 - dkl@mozilla.com
+  $dbh->bz_add_column('attachments', 'ishidden',
+    {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'});
 
   ################################################################
   # New --TABLE-- changes should go *** A B O V E *** this point #
@@ -4236,6 +4274,34 @@ sub _fix_disable_mail {
   Bugzilla->dbh->do("UPDATE profiles SET disable_mail = 1 WHERE is_enabled = 0");
 }
 
+# logincookies.cookie used to hold the raw browser cookie. Store only its
+# HMAC (see Bugzilla::Token::hash_login_cookie) so that a leaked copy of the
+# table cannot be used to log in. Rows are rewritten in place, so existing
+# browser sessions keep working.
+sub _hash_login_cookies {
+  my $dbh = Bugzilla->dbh;
+  require Bugzilla::Token;
+
+  $dbh->bz_alter_column('logincookies', 'cookie',
+    {TYPE => 'varchar(64)', NOTNULL => 1});
+
+  # A hashed cookie is always 64 hex characters and a raw one is 22, so the
+  # length tells them apart. This keeps the conversion safe to re-run if
+  # checksetup.pl was interrupted part way through. Both forms are ASCII, so
+  # LENGTH (bytes, but portable to SQLite) gives the character count.
+  my $raw_cookies = $dbh->selectcol_arrayref(
+    'SELECT cookie FROM logincookies WHERE LENGTH(cookie) != 64');
+  return unless @$raw_cookies;
+
+  print "Hashing stored login cookies...\n";
+  $dbh->bz_start_transaction();
+  my $sth = $dbh->prepare('UPDATE logincookies SET cookie = ? WHERE cookie = ?');
+  foreach my $cookie (@$raw_cookies) {
+    $sth->execute(Bugzilla::Token::hash_login_cookie($cookie), $cookie);
+  }
+  $dbh->bz_commit_transaction();
+}
+
 sub _add_restrict_ipaddr {
   my $dbh = Bugzilla->dbh;
   return if $dbh->bz_column_info('logincookies', 'restrict_ipaddr');
@@ -4260,14 +4326,47 @@ sub _migrate_nicknames {
   my $dbh = Bugzilla->dbh;
   my $sth
     = $dbh->prepare(
-    'SELECT userid FROM profiles WHERE realname LIKE "%:%" AND is_enabled = 1 AND NOT nickname'
+    'SELECT userid FROM profiles WHERE realname LIKE "%:%" AND is_enabled = 1 AND nickname IS NULL'
     );
   $sth->execute();
   while (my ($user_id) = $sth->fetchrow_array) {
     my $user = Bugzilla::User->new($user_id);
-    $user->set_name($user->name);
-    $user->update();
+    my ($nick) = extract_nicks($user->name);
+
+    # _claim_nickname, not set_nick: a nickname someone else already holds is
+    # skipped rather than throwing nickname_taken and stopping checksetup.
+    $user->_claim_nickname($nick) if $nick;
   }
+}
+
+# "No nickname" used to be stored as '', which every user without one shared,
+# so the nickname index couldn't be UNIQUE. Store it as NULL instead (a UNIQUE
+# index allows any number of NULLs) and let the database enforce uniqueness
+# rather than relying on Bugzilla::User::_generate_nickname alone. The index
+# uses the column's collation, so case and accent variants also collide.
+sub _make_nicknames_unique {
+  my $dbh   = Bugzilla->dbh;
+  my $index = $dbh->bz_index_info('profiles', 'profiles_nickname_idx');
+  return if $index && $index->{TYPE} eq 'UNIQUE';
+
+  # Fail before touching the schema, so a rerun after cleanup starts clean.
+  # GROUP BY compares with the column's collation, as the UNIQUE index will.
+  my $dupes = $dbh->selectall_arrayref(
+    "SELECT nickname, GROUP_CONCAT(userid ORDER BY userid) FROM profiles
+      WHERE nickname != '' GROUP BY nickname HAVING COUNT(*) > 1"
+  );
+  if (@$dupes) {
+    die "profiles_nickname_idx can't be made UNIQUE: these users share a"
+      . " nickname. Clear or change all but one per line, then rerun"
+      . " checksetup.pl.\n"
+      . join('', map {"  '$_->[0]': userid $_->[1]\n"} @$dupes);
+  }
+
+  $dbh->bz_alter_column('profiles', 'nickname', {TYPE => 'varchar(255)'});
+  $dbh->do("UPDATE profiles SET nickname = NULL WHERE nickname = ''");
+  $dbh->bz_drop_index('profiles', 'profiles_nickname_idx');
+  $dbh->bz_add_index('profiles', 'profiles_nickname_idx',
+    {FIELDS => ['nickname'], TYPE => 'UNIQUE'});
 }
 
 sub _migrate_preference_categories {
@@ -4508,6 +4607,193 @@ sub _migrate_profiles_modification_ts {
 
   $dbh->bz_alter_column('profiles', 'modification_ts',
     {TYPE => 'DATETIME', NOTNULL => 1});
+}
+
+sub _migrate_flag_state_activity {
+  my $dbh = Bugzilla->dbh;
+
+  return unless $dbh->bz_table_info('flag_state_activity');
+
+  # Always copy, even if flag_activity already has rows: if a prior
+  # checksetup run created flag_activity but died before reaching this
+  # migration, live traffic can write new rows via Bugzilla::Flag in the
+  # meantime, and skipping here would orphan flag_state_activity forever.
+  #
+  # Copy rows into the already-indexed core flag_activity table instead of
+  # renaming flag_state_activity over it, which would discard its indexes.
+  # id is not carried over: nothing references flag_activity.id externally.
+  $dbh->do(
+    'INSERT INTO flag_activity
+       (flag_when, type_id, flag_id, setter_id, who, requestee_id, bug_id,
+        attachment_id, status)
+     SELECT flag_when, type_id, flag_id, setter_id, setter_id, requestee_id,
+            bug_id, attachment_id, status
+       FROM flag_state_activity'
+  );
+
+  $dbh->bz_drop_table('flag_state_activity');
+}
+
+# Until 2026-07-29, flag_activity only logged review, feedback and needinfo
+# flags. Other flags last changed before then have no row there, so their next
+# change would show no previous value in history and bugmail. Give each of them
+# a row with its current state, dated at its last change: history and bugmail
+# don't show it, as it is older than the cutoff.
+sub _add_flag_activity_start_rows {
+  my $dbh = Bugzilla->dbh;
+
+  # The cutoff is set at the end, so this runs once, or again if it died.
+  return if $dbh->selectrow_array('SELECT 1 FROM flag_activity_migration');
+
+  my ($max_id) = $dbh->selectrow_array('SELECT MAX(id) FROM flags');
+  $max_id //= 0;
+
+  my $batch_size = 10_000;
+  my $added      = 0;
+  for (my $from = 0; $from < $max_id; $from += $batch_size) {
+    $added += $dbh->do(
+      'INSERT INTO flag_activity
+         (flag_when, type_id, flag_id, setter_id, who, requestee_id, bug_id,
+          attachment_id, status)
+       SELECT COALESCE(modification_date, creation_date), type_id, id,
+              setter_id, setter_id, requestee_id, bug_id, attach_id, status
+         FROM flags
+        WHERE id > ? AND id <= ?
+              AND NOT EXISTS (SELECT 1 FROM flag_activity
+                               WHERE flag_activity.flag_id = flags.id)', undef,
+      $from, $from + $batch_size
+    );
+  }
+  print "Added a flag_activity row for $added flags.\n" if $added > 0;
+
+  # See Bugzilla::FlagActivity->cutoff.
+  $dbh->do(
+    'INSERT INTO flag_activity_migration (cutoff) VALUES (LOCALTIMESTAMP(0))');
+}
+
+# Added nullable: during the rolling deploy, pods still on the previous code
+# inserted rows without it. _set_flag_activity_who_not_null makes it NOT NULL
+# once all pods write it.
+sub _add_flag_activity_who {
+  my $dbh = Bugzilla->dbh;
+
+  $dbh->bz_add_column('flag_activity', 'who',
+    {TYPE => 'INT3', REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'}});
+
+  # For the user activity report and the changedby search.
+  $dbh->bz_add_index('flag_activity', 'flag_activity_who_idx',
+    [qw(who flag_when)]);
+
+  # Rows from before this column, or from pods on the previous code, don't
+  # record who made the change: the setter is the best value available. Runs
+  # every time, on the index above.
+  $dbh->do('UPDATE flag_activity SET who = setter_id WHERE who IS NULL');
+}
+
+sub _add_user_api_keys_hash {
+  my $dbh = Bugzilla->dbh;
+
+  $dbh->bz_add_column('user_api_keys', 'api_key_hash',   {TYPE => 'varchar(64)'});
+  $dbh->bz_add_column('user_api_keys', 'api_key_prefix', {TYPE => 'varchar(8)'});
+  $dbh->bz_add_column('user_api_keys', 'webhook',
+    {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'});
+  $dbh->bz_add_column('user_api_keys', 'last_webhook_used', {TYPE => 'DATETIME'});
+  $dbh->bz_add_index(
+    'user_api_keys',
+    'user_api_keys_api_key_hash_idx',
+    {FIELDS => ['api_key_hash'], TYPE => 'UNIQUE'}
+  );
+
+  # Keys from before these columns, or created by pods on the previous code.
+  # Runs every time, on the index above. Webhook keys have no hash.
+  my $keys
+    = $dbh->selectall_arrayref(
+    'SELECT id, api_key FROM user_api_keys WHERE api_key_hash IS NULL AND webhook = 0'
+    );
+  my $sth = $dbh->prepare(
+    'UPDATE user_api_keys SET api_key_hash = ?, api_key_prefix = ? WHERE id = ?');
+  $sth->execute(sha256_hex($_->[1]), substr($_->[1], 0, 8), $_->[0])
+    foreach @$keys;
+
+  # The audit log named each key by its whole text when it was created.
+  my $audits = $dbh->selectall_arrayref(
+    "SELECT object_id, added FROM audit_log
+      WHERE class = 'Bugzilla::User::APIKey' AND field = '__create__'
+        AND LENGTH(added) > 8"
+  );
+  $sth = $dbh->prepare(
+    "UPDATE audit_log SET added = ?
+      WHERE class = 'Bugzilla::User::APIKey' AND field = '__create__'
+        AND object_id = ?"
+  );
+  $sth->execute(substr($_->[1], 0, 8), $_->[0]) foreach @$audits;
+}
+
+# Every pod writes who since bug 2088705 was deployed.
+sub _set_flag_activity_who_not_null {
+  my $dbh = Bugzilla->dbh;
+  return if $dbh->bz_column_info('flag_activity', 'who')->{NOTNULL};
+
+  my $mysql = $dbh->isa('Bugzilla::DB::Mysql');
+
+  # MySQL can't make a column of a foreign key NOT NULL. Drop the key and add
+  # it back right after.
+  $dbh->bz_drop_fk('flag_activity', 'who');
+
+  # Without strict mode, which Bugzilla::DB::Mysql turns off, MySQL copies the
+  # whole table to make the column NOT NULL, blocking flag changes on live pods
+  # meanwhile. _add_flag_activity_who just filled every who, so strict mode has
+  # nothing to refuse.
+  my $sql_mode = $mysql && $dbh->selectrow_array('SELECT @@SESSION.sql_mode');
+  $dbh->do('SET SESSION sql_mode = ?',
+    undef, join(',', grep {length} $sql_mode, 'STRICT_TRANS_TABLES'))
+    if $mysql;
+  $dbh->bz_alter_column(
+    'flag_activity',
+    'who',
+    {
+      TYPE       => 'INT3',
+      NOTNULL    => 1,
+      REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'}
+    }
+  );
+  $dbh->do('SET SESSION sql_mode = ?', undef, $sql_mode) if $mysql;
+
+  # Likewise with foreign_key_checks on to add the key. The values don't need
+  # the check: they were written under this key or copied from setter_id, which
+  # has its own.
+  $dbh->do('SET foreign_key_checks = 0') if $mysql;
+  $dbh->bz_add_fk('flag_activity', 'who',
+    $dbh->bz_fk_info('flag_activity', 'who'));
+  $dbh->do('SET foreign_key_checks = 1') if $mysql;
+}
+
+# The start rows name the requestees of older pending requests. Without this,
+# their accounts couldn't be deleted any more.
+sub _set_flag_activity_requestee_fk_set_null {
+  my $dbh = Bugzilla->dbh;
+  my $fk  = $dbh->bz_fk_info('flag_activity', 'requestee_id');
+  return if !$fk || defined $fk->{DELETE};
+  $fk->{DELETE} = 'SET NULL';
+
+  # As for who above: the values were written under this key already.
+  my $mysql = $dbh->isa('Bugzilla::DB::Mysql');
+  $dbh->do('SET foreign_key_checks = 0') if $mysql;
+  $dbh->bz_alter_fk('flag_activity', 'requestee_id', $fk);
+  $dbh->do('SET foreign_key_checks = 1') if $mysql;
+}
+
+sub _remove_duo_recovery_codes {
+  my $dbh = Bugzilla->dbh;
+
+  # Duo users were able to generate recovery codes but never had a form in
+  # which to enter one, so these rows are unusable secrets. Recovery for Duo
+  # is handled by Duo Security itself.
+  $dbh->do(
+    "DELETE FROM profile_mfa
+      WHERE name LIKE 'recovery.%'
+            AND user_id IN (SELECT userid FROM profiles WHERE mfa = 'Duo')"
+  );
 }
 
 1;

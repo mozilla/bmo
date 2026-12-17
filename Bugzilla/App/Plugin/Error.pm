@@ -11,7 +11,7 @@ use Mojo::Base 'Mojolicious::Plugin';
 
 use Bugzilla::Constants;
 use Bugzilla::Logging;
-use Bugzilla::WebService::Constants;
+use Bugzilla::API::V1::Constants;
 
 my $EXCEPTION_HELPER;
 
@@ -28,7 +28,14 @@ sub register {
 }
 
 sub _render_error {
-  my ($type, $c, $error, $vars) = @_;
+  my ($type, $c, $error, $vars, $options) = @_;
+  $options ||= {};
+
+  # Mojo dispatches actions inside an eval, so Bugzilla::Error skips its
+  # rollback for native routes. Roll back here so an open transaction
+  # does not leak into the next request on this process.
+  my $dbh = Bugzilla->dbh;
+  $dbh->bz_rollback_transaction() if $dbh->bz_in_transaction;
 
   # If values are defined in the stash, use those instead
   my $stash = $c->stash;
@@ -38,18 +45,14 @@ sub _render_error {
 
   my $logfunc = _make_logfunc(ucfirst($type));
 
-  # Find the full error message
-  my $message;
-  $vars->{error} = $error;
-  my $template = Bugzilla->template;
-  $template->process("global/$type-error.html.tmpl", $vars, \$message)
-    || die $template->error();
+  $vars ||= {};
+  my ($message, $code) = error_message_and_code($type, $error, $vars);
 
   # Errors displayed in a web page
   if (Bugzilla->usage_mode == USAGE_MODE_MOJO) {
     $logfunc->("webpage error: $error");
 
-    if ($c->app->mode eq 'development') {
+    if ($c->app->mode eq 'development' && !$options->{skip_exception_page}) {
       use Bugzilla::Logging;
       my $class = $type ? 'Bugzilla::Error::' . ucfirst($type) : 'Mojo::Exception';
       my $e     = $class->new($error)->trace(2);
@@ -63,8 +66,8 @@ sub _render_error {
         template => "global/$type-error",
         format   => 'html',
         error    => $error,
-        status   => 200,
-        %{$vars}
+        %{$vars},
+        status => $options->{status} // $vars->{status} // 200
       );
       return 0;
     }
@@ -72,14 +75,6 @@ sub _render_error {
 
   # Errors returned in an API request
   elsif (Bugzilla->usage_mode == USAGE_MODE_MOJO_REST) {
-    my %error_map = %{WS_ERROR_CODE()};
-    my $code      = $error_map{$error};
-
-    if (!$code) {
-      $code = ERROR_UNKNOWN_FATAL     if $type =~ /code/i;
-      $code = ERROR_UNKNOWN_TRANSIENT if $type =~ /user/i;
-    }
-
     my %status_code_map = %{REST_STATUS_CODE_MAP()};
     my $status_code     = $status_code_map{$code} || $status_code_map{'_default'};
 
@@ -89,12 +84,35 @@ sub _render_error {
       error         => 1,
       code          => $code,
       message       => $message,
-      documentation => 'https://bmo.readthedocs.io/en/latest/api/',
+      documentation => Bugzilla->localconfig->urlbase . 'docs/en/md/api/index.md',
     };
 
     $c->render(json => $error, status => $status_code);
     return 0;
   }
+}
+
+# The full message of a code or user error, and its API error code.
+sub error_message_and_code {
+  my ($type, $error, $vars) = @_;
+
+  my $message;
+  my $template = Bugzilla->template;
+  $template->process("global/$type-error.html.tmpl",
+    {%$vars, error => $error}, \$message)
+    || die $template->error();
+
+  # Clone the hash so extensions don't modify the constant.
+  my %error_map = %{WS_ERROR_CODE()};
+  require Bugzilla::Hook;
+  Bugzilla::Hook::process('webservice_error_codes', {error_map => \%error_map});
+  my $code = $error_map{$error};
+  if (!$code) {
+    $code = ERROR_UNKNOWN_FATAL     if $type =~ /code/i;
+    $code = ERROR_UNKNOWN_TRANSIENT if $type =~ /user/i;
+  }
+
+  return ($message, $code);
 }
 
 sub _make_logfunc {

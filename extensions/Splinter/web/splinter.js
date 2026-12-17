@@ -1292,6 +1292,7 @@ Splinter.publishReview = function () {
     const publish_attach_contenttype = document.getElementById('publish_attach_contenttype');
     const publish_attach_ispatch = document.getElementById('publish_attach_ispatch');
     const publish_attach_isobsolete = document.getElementById('publish_attach_isobsolete');
+    const publish_attach_ishidden = document.getElementById('publish_attach_ishidden');
     const publish_attach_isprivate = document.getElementById('publish_attach_isprivate');
     const publish_attach_status = document.getElementById('publish_attach_status');
     const publish_review = document.getElementById('publish_review');
@@ -1303,6 +1304,7 @@ Splinter.publishReview = function () {
     publish_attach_contenttype.value = Splinter.theAttachment.contenttypeentry;
     publish_attach_ispatch.value = Splinter.theAttachment.isPatch;
     publish_attach_isobsolete.value = Splinter.theAttachment.isObsolete;
+    publish_attach_ishidden.value = Splinter.theAttachment.isHidden;
     publish_attach_isprivate.value = Splinter.theAttachment.isPrivate;
 
     // This is a "magic string" used to identify review comments

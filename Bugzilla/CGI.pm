@@ -69,7 +69,7 @@ sub new {
   # the rendering of pages.
   my $script = basename($0);
   if (my $path = $self->path_info) {
-    my @whitelist = ("rest.cgi");
+    my @whitelist;
     Bugzilla::Hook::process('path_info_whitelist', {whitelist => \@whitelist});
     if (!grep($_ eq $script, @whitelist)) {
 
@@ -300,10 +300,11 @@ sub _prevent_unsafe_response {
         (?: application/ (?: x(?: -javascript | ml (?: -dtd )? )
                            | (?: atom | rdf) \+ xml
                            | json )
-        # text/csv, text/calendar, text/plain, and text/html
+        # text/csv, text/calendar, text/plain, text/html, and text/markdown
           | text/ (?: c (?: alendar | sv )
                     | plain
-                    | html )
+                    | html
+                    | markdown )
         # used for HTTP push responses
           | multipart/x-mixed-replace)
     }sx;

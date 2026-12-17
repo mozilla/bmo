@@ -17,7 +17,7 @@ use warnings;
 use lib qw(. lib local/lib/perl5 t);
 
 use Bugzilla::Constants;
-use Bugzilla::WebService::Constants;
+use Bugzilla::API::V1::Constants;
 
 use File::Spec;
 use Support::Files;
@@ -169,7 +169,7 @@ foreach my $err_name (keys %{WS_ERROR_CODE()}) {
   {
     Register(\%test_modules, 'WS_ERROR_CODE',
           "Error tag '$err_name' is used in WS_ERROR_CODE in"
-        . " Bugzilla/WebService/Constants.pm"
+        . " Bugzilla/API/V1/Constants.pm"
         . " but not defined in any template, and not used in any code.");
   }
 }

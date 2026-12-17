@@ -17,9 +17,15 @@ use Socket qw(AF_INET inet_aton);
 use Mojo::File qw(path);
 use English qw(-no_match_vars);
 use Bugzilla::App::Stdout;
-use Bugzilla::Constants qw(bz_locations USAGE_MODE_BROWSER);
+use Bugzilla::Constants qw(
+  bz_locations
+  USAGE_MODE_BROWSER
+  USAGE_MODE_MOJO
+);
+use Bugzilla::Logging;
 
 my %SEEN;
+use constant REQUEST_TOO_LARGE_ERROR => 'request_too_large';
 
 sub setup_routes {
   my ($class, $r) = @_;
@@ -33,10 +39,6 @@ sub setup_routes {
 
   $r->any('/bug/<id:num>')->to('CGI#show_bug_cgi');
   $r->any('/<id:num>')->to('CGI#show_bug_cgi');
-
-  $r->any('/rest')->to('CGI#rest_cgi');
-  $r->any('/rest.cgi/*PATH_INFO')->to('CGI#rest_cgi' => {PATH_INFO => ''});
-  $r->any('/rest/*PATH_INFO')->to('CGI#rest_cgi' => {PATH_INFO => ''});
 
   $r->get('/__heartbeat__')->to('CGI#heartbeat_cgi');
   $r->get('/robots.txt')->to('CGI#robots_cgi');
@@ -60,6 +62,13 @@ sub load_one {
   my $inner = quote_sub $inner_name, $content, {}, \%options;
   my $wrapper = sub {
     my ($c) = @_;
+
+    if ($c->req->is_limit_exceeded) {
+      my $reason = $c->req->error->{message};
+      WARN("Rejected oversized request for $file: $reason");
+      return _render_request_too_large($c, $file);
+    }
+
     Bugzilla->request_cache->{mojo_controller} = $c;
     my $stdin = $c->_STDIN;
     local %ENV                         = $c->_ENV($file);
@@ -94,6 +103,17 @@ sub load_one {
   return 1;
 }
 
+sub _render_request_too_large {
+  my ($c, $file) = @_;
+
+  Bugzilla->usage_mode(USAGE_MODE_MOJO);
+  return $c->user_error(
+    REQUEST_TOO_LARGE_ERROR,
+    {},
+    {status => 413, skip_exception_page => 1}
+  );
+}
+
 sub _ENV {
   my ($c, $script_name) = @_;
   my $tx      = $c->tx;
@@ -119,14 +139,9 @@ sub _ENV {
     $remote_user = $authenticate =~ /Basic\s+(.*)/ ? b64_decode $1 : '';
     $remote_user = $remote_user =~ /([^:]+)/       ? $1            : '';
   }
-  my $path_info = $c->stash->{'mojo.captures'}{'PATH_INFO'};
   my %captures = %{$c->stash->{'mojo.captures'} // {}};
   foreach my $key (keys %captures) {
-    if ( $key eq 'controller'
-      || $key eq 'action'
-      || $key eq 'PATH_INFO'
-      || $key =~ /^REWRITE_/)
-    {
+    if ($key eq 'controller' || $key eq 'action' || $key =~ /^REWRITE_/) {
       delete $captures{$key};
     }
   }
@@ -141,7 +156,7 @@ sub _ENV {
     HTTPS             => $req->is_secure ? 'on' : 'off',
     %env_headers,
     QUERY_STRING   => $cgi_query->to_string,
-    PATH_INFO      => $path_info ? "/$path_info" : '',
+    PATH_INFO      => '',
     REQUEST_URI    => $tx->req->url->path,
     REMOTE_ADDR    => $tx->original_remote_address,
     REMOTE_HOST    => $tx->original_remote_address,

@@ -12,8 +12,8 @@ use 5.10.1;
 use IO::Async::Timer::Periodic;
 use IO::Async::Loop;
 use IO::Async::Signal;
-use List::Util qw(first);
-use List::MoreUtils qw(any uniq);
+use List::Util qw(first max);
+use List::MoreUtils qw(uniq);
 use Moo;
 use Try::Tiny;
 use Type::Params qw( compile );
@@ -35,12 +35,14 @@ use Bugzilla::Extension::PhabBugz::Policy;
 use Bugzilla::Extension::PhabBugz::Revision;
 use Bugzilla::Extension::PhabBugz::User;
 use Bugzilla::Extension::PhabBugz::Util qw(
+  cc_triage_owner
   create_revision_attachment
+  get_attachment_revisions
   get_bug_role_phids
-  is_attachment_phab_revision
-  is_bug_assigned
+  get_revision_attachment
   request
   set_attachment_approval_flags
+  set_bug_assignee
   set_phab_user
   set_intermittent_reviewers
   set_reviewer_rotation
@@ -150,6 +152,9 @@ sub feed_query {
   my $new_stories = $self->new_stories($story_last_id);
   INFO("No new stories") unless @$new_stories;
 
+  # Report lag before processing so the gauge keeps rising if a story fails.
+  $self->report_feed_lag($new_stories);
+
   # Process each story
   foreach my $story_data (@$new_stories) {
     my $story_id    = $story_data->{id};
@@ -174,6 +179,25 @@ sub feed_query {
     my $dd = Bugzilla->datadog();
     $dd->increment('bugzilla.phabbugz.feed_query_count');
   }
+}
+
+sub report_feed_lag {
+  my ($self, $new_stories) = @_;
+
+  my $lag = feed_lag_seconds($new_stories, time);
+  INFO("FEED_LAG_SECONDS: $lag");
+
+  if (my $dd = Bugzilla->datadog) {
+    $dd->gauge('bugzilla.phabbugz.feed_lag_seconds',     $lag);
+    $dd->gauge('bugzilla.phabbugz.feed_pending_stories', scalar @$new_stories);
+  }
+}
+
+# Return the age in seconds of the oldest unprocessed story, or 0 when caught up.
+sub feed_lag_seconds {
+  my ($new_stories, $now) = @_;
+  return 0 unless @$new_stories && $new_stories->[0]{epoch};
+  return max(0, $now - $new_stories->[0]{epoch});
 }
 
 sub user_query {
@@ -484,6 +508,20 @@ sub format_uplift_request_as_markdown {
   return $comment;
 }
 
+sub reviewer_is_blocking {
+  # Return true if `$reviewer_phid` is present on the revision as a blocking
+  # reviewer. A reviewer added manually through the Phabricator UI defaults to
+  # non-blocking, which we do not count as an already-requested review.
+  my ($reviewers_raw, $reviewer_phid) = @_;
+
+  foreach my $reviewer (@{$reviewers_raw}) {
+    next if $reviewer->{reviewerPHID} ne $reviewer_phid;
+    return $reviewer->{isBlocking} ? 1 : 0;
+  }
+
+  return 0;
+}
+
 sub process_uplift_request_form_change {
   # Process an uplift request form change for the passed revision object.
   my ($revision, $bug) = @_;
@@ -528,15 +566,13 @@ sub process_uplift_request_form_change {
       {phids => [$stack_revision_phid]}
     );
 
-    # Add `#release-managers!` review if not already added.
-    my $release_manager_added = 0;
-    foreach my $reviewer (@{$stack_revision->reviewers_raw}) {
-      if ($reviewer->{reviewerPHID} eq $release_managers_phid) {
-        $release_manager_added = 1;
-        last;
-      }
-    }
-    if (!$release_manager_added) {
+    # Add `#release-managers!` review unless it is already present as a
+    # blocking reviewer. A reviewer added manually through the Phabricator UI
+    # defaults to non-blocking, so we still (re-)add `#release-managers` as
+    # blocking to keep the uplift gated on that review.
+    my $already_blocking = reviewer_is_blocking($stack_revision->reviewers_raw,
+      $release_managers_phid);
+    if (!$already_blocking) {
       $stack_revision->add_reviewer("blocking($release_managers_phid)");
       $stack_revision->update();
       INFO("Requested #release-managers review of $stack_revision_phid.");
@@ -698,6 +734,11 @@ sub process_revision_change {
     # Always make sure secure-revison and proper bmo-<group> project tags are on the revision.
     $revision->set_private_project_tags($set_project_names);
 
+    # When a revision is first attached to a private bug, CC the triage
+    # owner so they can see the revision. This is only done once so that
+    # removing themselves from the CC list sticks.
+    cc_triage_owner($bug) if !get_revision_attachment($bug, $revision);
+
     # Subscriber list of the private revision should always match
     # the bug roles such as assignee, qa contact, and cc members.
     my $subscribers = get_bug_role_phids($bug);
@@ -709,6 +750,18 @@ sub process_revision_change {
   my $attachment = create_revision_attachment($bug, $revision, $timestamp,
     $revision->author->bugzilla_user);
 
+  # Sync the `approval-mozilla-{repo}+` flags. This must happen before obsoleting
+  # the attachment, which removes pending `?` requests.
+  INFO('If uplift repository we may need to set approval flags');
+  if ($revision->repository && $revision->repository->is_uplift_repo()) {
+    INFO('Uplift repository detected. Setting attachment approval flags');
+
+    # set the approval flags. This ensures that users who create revisions will
+    # set the flag to `?`, and only approvals from `mozilla-next-drivers` group
+    # members will set the flag to `+` or `-`.
+    set_attachment_approval_flags($attachment, $revision, $changer, $is_new);
+  }
+
   # Attachment obsoletes and desscription
   my $make_obsolete = $revision->status eq 'abandoned' ? 1 : 0;
   INFO('Updating obsolete status on attachmment ' . $attachment->id . " to $make_obsolete");
@@ -718,17 +771,6 @@ sub process_revision_change {
   if ($new_attach_description ne $attachment->description) {
     INFO('Updating description on attachment ' . $attachment->id);
     $attachment->set_description($new_attach_description);
-  }
-
-  # Sync the `approval-mozilla-{repo}+` flags.
-  INFO('If uplift repository we may need to set approval flags');
-  if ($revision->repository && $revision->repository->is_uplift_repo()) {
-    INFO('Uplift repository detected. Setting attachment approval flags');
-
-    # set the approval flags. This ensures that users who create revisions will
-    # set the flag to `?`, and only approvals from `mozilla-next-drivers` group
-    # members will set the flag to `+` or `-`.
-    set_attachment_approval_flags($attachment, $revision, $changer, $is_new);
   }
 
   $attachment->update($timestamp);
@@ -779,24 +821,10 @@ sub process_revision_change {
     $revision->set_status('request-review');
   }
 
-  # Assign the bug to the submitter if it isn't already owned and
-  # the revision has reviewers assigned to it.
-  # Skip this change if 'leave-open' and 'intermittent-failure'
-  # keywords are set (bug 1673348).
-  if (
-    !is_bug_assigned($bug)
-    && $revision->status ne 'abandoned'
-    && @{$revision->reviews}
-    && !($bug->has_keyword('leave-open') && $bug->has_keyword('intermittent-failure'))
-  ) {
-    my $submitter = $revision->author->bugzilla_user;
-    INFO('Assigning bug ' . $bug->id . ' to ' . $submitter->email);
-    $bug->set_assigned_to($submitter);
-    if (any { $bug->status->name eq $_ } 'NEW', 'UNCONFIRMED') {
-      INFO('Setting bug ' . $bug->id . ' to ASSIGNED');
-      $bug->set_bug_status('ASSIGNED');
-    }
-  }
+  # Assign the bug to the current revision author when appropriate (unassigned
+  # bug with reviewers, or a commandeer of a revision originally authored by an
+  # excluded account such as Hackbot). See set_bug_assignee for the full rules.
+  set_bug_assignee($revision, $bug, $story_text);
 
   # Finish up
   $bug->update($timestamp);
@@ -941,28 +969,15 @@ sub process_new_user {
 
     my $bug = Bugzilla::Bug->new({id => $bug_id, cache => 1});
 
-    my @attachments
-      = grep { is_attachment_phab_revision($_) } @{$bug->attachments()};
+    my $revisions = get_attachment_revisions($bug) || [];
 
-    foreach my $attachment (@attachments) {
-      my ($revision_id) = ($attachment->filename =~ PHAB_ATTACHMENT_PATTERN);
-
-      if (!$revision_id) {
-        WARN( "Skipping "
-            . $attachment->filename
-            . " on bug $bug_id. Filename should be fixed.");
-        next;
-      }
-
-      INFO("Processing revision D$revision_id");
-
-      my $revision = Bugzilla::Extension::PhabBugz::Revision->new_from_query(
-        {ids => [int($revision_id)]});
+    foreach my $revision (@$revisions) {
+      INFO('Processing revision D' . $revision->id);
 
       $revision->add_subscriber($phab_user->phid);
       $revision->update();
 
-      INFO("Revision $revision_id updated");
+      INFO('Revision ' . $revision->id . ' updated');
     }
   }
 

@@ -47,6 +47,14 @@
           <td><input type="text" id="realname" name="realname" value=""></td>
         </tr>
         <tr>
+          <th align="right"><small><i>(OPTIONAL)</i></small> <label for="nickname">Nickname</label>:</th>
+          <td><input type="text" id="nickname" name="nickname" value="" aria-describedby="nickname_help"></td>
+        </tr>
+        <tr>
+          <th></th>
+          <td id="nickname_help"><small>[% INCLUDE account/nickname_help.html.tmpl %]</small></td>
+        </tr>
+        <tr>
           <th align="right"><label for="passwd1">Type your password</label>:</th>
           <td>
             <input type="password" id="passwd1" name="passwd1" value="" required>

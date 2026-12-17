@@ -1,0 +1,31 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[%# Carries enter_bug.cgi's creation_callback to post_bug.cgi, which redirects
+  # the browser there with the new bug's ID. global/header.html.tmpl processes
+  # this in the <head> of every page, so every bug entry form gets it, custom
+  # formats included: js/creation-callback.js adds a hidden input and the
+  # notice below to each form that posts to post_bug.cgi. Anyone can craft an
+  # enter_bug.cgi link with a callback, so tell the user where their browser
+  # will go rather than doing it silently.
+  #
+  # INTERFACE:
+  # creation_callback: a URL accepted by Bugzilla::Util::loopback_callback_url.
+  #%]
+
+[% IF creation_callback %]
+  <meta name="creation-callback" content="[% creation_callback FILTER html %]">
+  <template id="creation-callback-notice">
+    <p class="warning creation-callback-notice">
+      After submitting, your browser will redirect to
+      <code>[% creation_callback FILTER html %]?bug_id=&lt;id&gt;</code>. If you
+      did not open this form from a source you trust, file the [% terms.bug %] from
+      a fresh form instead.
+    </p>
+  </template>
+[% END %]

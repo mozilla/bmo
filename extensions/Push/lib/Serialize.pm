@@ -64,6 +64,16 @@ sub object_to_hash {
   return wantarray ? ($rh, $name) : $rh;
 }
 
+# forget the cached hashes for an object.  the cache is keyed on the object's
+# address, so a later push of the same (since modified) object would otherwise
+# serialize stale data, eg. a bug created with flags is pushed before and after
+# its flags are set.
+sub uncache {
+  my ($self, $object) = @_;
+  my $cache = Bugzilla->request_cache;
+  delete $cache->{"push.$_.$object"} foreach qw(deep shallow);
+}
+
 # given a changes hash, return an event hash
 sub changes_to_event {
   my ($self, $changes) = @_;
@@ -257,9 +267,15 @@ sub _attachment {
 
 sub _comment {
   my ($self, $comment, $is_shallow) = @_;
+
+  # The text people read, as in bugmail: extensions can hide parts of it with
+  # the comment_body_full hook. body_full formats the text of other comment
+  # types (attachments, duplicates), so those keep the stored text.
+  my $body = $comment->type ? $comment->body : $comment->body_full;
+
   my $rh = {
     id            => _integer($comment->id),
-    body          => _string($comment->body),
+    body          => _string($body),
     creation_time => _time($comment->creation_ts),
     is_private    => _boolean($comment->is_private),
     number        => _integer($comment->count),

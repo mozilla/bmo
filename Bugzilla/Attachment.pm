@@ -45,7 +45,7 @@ use Bugzilla::Field;
 use Bugzilla::Hook;
 
 use File::Copy;
-use List::Util   qw(max);
+use List::Util   qw(any max);
 use Scalar::Util qw(weaken);
 use Storable     qw(dclone);
 
@@ -69,6 +69,7 @@ use constant DB_COLUMNS => qw(
   creation_ts
   description
   filename
+  ishidden
   isobsolete
   ispatch
   isprivate
@@ -84,6 +85,7 @@ use constant EXTRA_REQUIRED_FIELDS => qw(data);
 use constant UPDATE_COLUMNS => qw(
   description
   filename
+  ishidden
   isobsolete
   ispatch
   isprivate
@@ -94,6 +96,7 @@ use constant VALIDATORS => {
   bug         => \&_check_bug,
   description => \&_check_description,
   filename    => \&_check_filename,
+  ishidden    => \&Bugzilla::Object::check_boolean,
   ispatch     => \&Bugzilla::Object::check_boolean,
   isprivate   => \&_check_is_private,
   mimetype    => \&_check_content_type,
@@ -102,9 +105,21 @@ use constant VALIDATORS => {
 use constant VALIDATOR_DEPENDENCIES =>
   {content_type => ['ispatch'], mimetype => ['ispatch'],};
 
-use constant UPDATE_VALIDATORS =>
-  {isobsolete => \&Bugzilla::Object::check_boolean,};
+use constant UPDATE_VALIDATORS => {
+  ishidden   => \&Bugzilla::Object::check_boolean,
+  isobsolete => \&Bugzilla::Object::check_boolean,
+};
 
+# Types proven inert enough to hand a browser inline. Everything else is
+# treated as executable by is_executable_content_type below, including the
+# whole XML family: an <?xml-stylesheet?> processing instruction can run XSLT
+# that produces scripted HTML.
+#
+# See also CSP_DOCUMENT_TYPES / CSP_DOCUMENT_TYPE_RE in Bugzilla::Constants,
+# which decide which responses are handed a Content-Security-Policy. That list
+# and this one answer roughly the same question but fail in opposite
+# directions, so their memberships differ on purpose -- the reasoning is
+# written out at CSP_DOCUMENT_TYPES.
   my %_SAFE_INLINE_TYPES = map { $_ => 1 } qw(
   image/png
   image/jpeg
@@ -274,6 +289,42 @@ sub isobsolete {
 
 =over
 
+=item C<ishidden>
+
+whether or not the attachment is hidden by default in the bug's attachment
+list. Hidden attachments are still fully visible and accessible; they are
+metadata about the bug (such as a bot's logs) rather than about its core
+concern, so the list collapses them until the user asks to see them.
+
+=back
+
+=cut
+
+sub ishidden {
+  return $_[0]->{ishidden};
+}
+
+=over
+
+=item C<is_external>
+
+Returns 1 if the attachment's content type is listed in the
+C<attachment_hide_content_types> param: a link to something kept elsewhere,
+such as a GitHub pull request or a Phabricator revision, whose data is only
+its URL.
+
+=back
+
+=cut
+
+sub is_external {
+  my ($self) = @_;
+  my $types = Bugzilla->params->{attachment_hide_content_types} // '';
+  return (any { $_ eq $self->contenttype } split /[,\s]+/, $types) ? 1 : 0;
+}
+
+=over
+
 =item C<isprivate>
 
 whether or not the attachment is private
@@ -342,6 +393,12 @@ the content of the attachment
 
 sub data {
   my $self = shift;
+
+  # Attachment data can be deleted via the web UI, which zeroes attach_size
+  # and removes the stored object. Don't ask the storage backend for a key
+  # that no longer exists; net storage throws on a missing key.
+  return '' if !$self->datasize;
+
   return $self->{data} //= $self->current_storage->get_data();
 }
 
@@ -408,6 +465,7 @@ sub flag_types {
 sub set_content_type { $_[0]->set('mimetype',    $_[1]); }
 sub set_description  { $_[0]->set('description', $_[1]); }
 sub set_filename     { $_[0]->set('filename',    $_[1]); }
+sub set_is_hidden    { $_[0]->set('ishidden',    $_[1]); }
 sub set_is_patch     { $_[0]->set('ispatch',     $_[1]); }
 sub set_is_private   { $_[0]->set('isprivate',   $_[1]); }
 
@@ -596,22 +654,13 @@ sub get_attachments_by_bug {
   my $dbh  = Bugzilla->dbh;
 
   # By default, private attachments are not accessible, unless the user
-  # is in the insider group, submitted the attachment, or it's a bounty
-  # attachment and they reported the bug.
+  # is in the insider group or submitted the attachment.
   my $and_restriction = '';
   my @values          = ($bug->id);
 
   unless ($user->is_insider) {
-    $and_restriction = 'AND (isprivate = 0 OR submitter_id = ?';
+    $and_restriction = 'AND (isprivate = 0 OR submitter_id = ?)';
     push(@values, $user->id);
-    if ($user->id == $bug->reporter->id) {
-
-      # Keep these conditions in sync with _attachment_is_bounty_attachment
-      # in extensions/BMO/Extension.pm
-      $and_restriction
-        .= " OR (filename = 'bugbounty.data' AND mimetype = 'text/plain')";
-    }
-    $and_restriction .= ')';
   }
 
   # BMO - allow loading of just non-obsolete attachments
@@ -771,6 +820,8 @@ Params:     takes a hashref with the following keys:
             attachment is a patch.
             C<isprivate> - boolean (optional, default false) - true if
             the attachment is private.
+            C<ishidden> - boolean (optional, default false) - true if
+            the attachment is hidden by default in the attachment list.
 
 Returns:    The new attachment object.
 
@@ -848,8 +899,9 @@ sub update {
   # Record changes in the activity table.
   require Bugzilla::Bug;
   foreach my $field (keys %$changes) {
+    next if $field eq 'flagtypes.name';    # now tracked in flag_activity
     my $change = $changes->{$field};
-    $field = "attachments.$field" unless $field eq "flagtypes.name";
+    $field = "attachments.$field";
     Bugzilla::Bug::LogActivityEntry($self->bug_id, $field, $change->[0],
       $change->[1], $user->id, $timestamp, undef, $self->id);
   }

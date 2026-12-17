@@ -42,6 +42,12 @@
   maxattachmentsize =>
     "The maximum size (in kilobytes) of attachments.",
 
+  attachment_zip_max_size =>
+    "The maximum total size (in kilobytes) of the attachments a user can " _
+    "download from a bug as one ZIP file. The ZIP is built in memory by the " _
+    "web server, so this bounds the memory one download can use. Set to 0 " _
+    "to turn off downloading attachments as a ZIP file.",
+
   attachment_storage =>
     "Where attachment data should be stored.  If this value is changed you " _
     "must use <tt>scripts/migrate-attachments</tt> to migrate existing " _
@@ -77,5 +83,13 @@
 
   google_storage_service_account =>
     "Google Cloud Storage Service Account",
+
+  attachment_hide_content_types =>
+    "A comma- or whitespace-separated list of MIME types that should be hidden"
+    _ " by default in the bug modal attachments list. Attachments matching these"
+    _ " types will not appear in the attachments table unless the user clicks the"
+    _ " <em>Show External</em> button. This is useful for content types such as"
+    _ " <tt>text/x-phabricator-request</tt> and <tt>text/x-github-pull-request</tt>"
+    _ " that are already displayed in a dedicated section above the attachments list.",
   }
 %]

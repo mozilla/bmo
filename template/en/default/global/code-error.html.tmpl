@@ -50,6 +50,16 @@
     [% END %]
     It also must not contain any illegal characters.
 
+  [% ELSIF error == "attachment_zip_failed" %]
+    [% title = "ZIP Creation Failed" %]
+    The attachments could not be packed into a ZIP file:
+    [% zip_error FILTER html %]
+
+  [% ELSIF error == "attachment_zip_missing_data" %]
+    [% title = "Attachment Data Missing" %]
+    The data of attachment [% attach_id FILTER html %] could not be read,
+    so no ZIP file was made.
+
   [% ELSIF error == "authres_unhandled" %]
     The result value of [% value FILTER html %] was not handled by
     the login code.
@@ -67,7 +77,7 @@
     the error [% bug.error FILTER html %].
 
   [% ELSIF error == "chart_data_not_generated" %]
-    [% admindocslinks = {'extraconfig.html' => 'Setting up Charting'} %]
+    [% admindocslinks = {'using/reports-and-charts.md#charts' => 'Setting up Charting'} %]
     [% IF product %]
       Charts for the <em>[% product FILTER html %]</em> product are not
       available yet because no charting data has been collected for it since it
@@ -160,9 +170,9 @@
     <code>[% extension FILTER html %]</code> returned
     <code>[% returned FILTER html %]</code>, which is not a valid name
     for an extension. Extensions must return their name, not <code>1</code>
-    or a number. See the documentation of
-    <a href="[% docs_urlbase FILTER html %]api/Bugzilla/Extension.html">Bugzilla::Extension</a>
-    for details.
+    or a number. See the
+    <a href="[% docs_urlbase FILTER html %]integrating/extensions.md">extensions
+    documentation</a> for details.
 
   [% ELSIF error == "extension_no_name" %]
     We did not find a <code>NAME</code> method in
@@ -535,6 +545,10 @@
 
   [% ELSIF error == "github_pr_linking_disabled" %]
     Github linking of pull requests to attachments is not enabled for this site.
+
+  [% ELSIF error == "webhook_key_secret_unset" %]
+    GitHub webhook keys cannot be used because <code>webhook_key_secret</code>
+    is not set in <kbd>localconfig</kbd>.
 
   [% ELSIF error == "github_pr_not_pull_request" %]
     The webhook event was not for a GitHub pull request.

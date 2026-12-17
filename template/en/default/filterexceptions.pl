@@ -131,22 +131,7 @@
     'bugid', 'maxdepth', 'hide_resolved', 'realdepth',
   ],
 
-  'bug/edit.html.tmpl' => [
-    'bug.remaining_time',
-    'bug.delta_ts',
-    'bug.bug_id',
-    'group.bit',
-    'selname',
-    'inputname',
-    '" colspan=\"$colspan\"" IF colspan',
-    '" size=\"$size\"" IF size',
-    '" maxlength=\"$maxlength\"" IF maxlength',
-    '" spellcheck=\"$spellcheck\"" IF spellcheck',
-  ],
-
   'bug/show-multiple.html.tmpl' => ['attachment.id', 'flag.status',],
-
-  'bug/show.html.tmpl' => ['bug.bug_id',],
 
   'bug/show.xml.tmpl' => ['constants.BUGZILLA_VERSION', 'a.id', 'field',],
 
@@ -182,19 +167,12 @@
 
   'attachment/create.html.tmpl' => ['bug.bug_id', 'attachment.id',],
 
-  'attachment/created.html.tmpl' => ['attachment.id', 'attachment.bug_id',],
-
   'attachment/edit.html.tmpl' =>
     ['attachment.id', 'attachment.bug_id', 'editable_or_hide',],
-
-  'attachment/list.html.tmpl' =>
-    ['attachment.id', 'flag.status', 'bugid', 'obsolete_attachments',],
 
   'attachment/midair.html.tmpl' => ['attachment.id',],
 
   'attachment/show-multiple.html.tmpl' => ['a.id', 'flag.status'],
-
-  'attachment/updated.html.tmpl' => ['attachment.id',],
 
   'attachment/diff-header.html.tmpl' =>
     ['attachid', 'id', 'bugid', 'oldid', 'newid', 'patch.id',],

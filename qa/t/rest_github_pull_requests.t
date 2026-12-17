@@ -14,14 +14,14 @@ use Bugzilla;
 use Bugzilla::Logging;
 
 use MIME::Base64 qw(encode_base64);
-use QA::Util qw(get_config generate_payload_signature);
+use QA::Util qw(get_config generate_payload_signature github_webhook_secret);
 use Test::Mojo;
 use Test::More;
 
 my $config  = get_config();
 my $api_key = $config->{admin_user_api_key};
 my $url     = Bugzilla->localconfig->urlbase;
-my $secret  = $config->{github_automation_user_api_key};
+my $secret  = github_webhook_secret();
 
 my $t = Test::Mojo->new();
 
@@ -102,10 +102,19 @@ my %mock_prs = (
   },
 );
 
+# The cache entry is now a versioned wrapper (github_pr.v2.<url>): the summary
+# we serve lives under pr_data, alongside revalidation metadata (etags and a
+# fresh_until epoch). A fresh_until in the future makes this a "fresh hit", so
+# the endpoint serves pr_data verbatim without any outbound request to GitHub.
 foreach my $pr_url (keys %mock_prs) {
   Bugzilla->memcached->set_data({
-    key        => "github_pr.$pr_url",
-    value      => $mock_prs{$pr_url},
+    key   => "github_pr.v2.$pr_url",
+    value => {
+      pr_data      => $mock_prs{$pr_url},
+      pr_etag      => undef,
+      reviews_etag => undef,
+      fresh_until  => time() + 300,
+    },
     expires_in => 300,
   });
 }

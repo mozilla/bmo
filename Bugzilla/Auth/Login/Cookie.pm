@@ -20,6 +20,7 @@ use Bugzilla::Token;
 use Bugzilla::Util;
 
 use List::Util qw(first);
+use Mojo::Util qw(secure_compare);
 
 use constant requires_persistence  => 0;
 use constant requires_verification => 0;
@@ -34,7 +35,7 @@ sub get_login_info {
   my ($self) = @_;
   my $cgi    = Bugzilla->cgi;
   my $dbh    = Bugzilla->dbh;
-  my ($user_id, $login_cookie, $is_internal);
+  my ($user_id, $login_cookie);
 
   $login_cookie = $cgi->cookie("Bugzilla_logincookie");
   $user_id      = $cgi->cookie("Bugzilla_login");
@@ -67,7 +68,6 @@ sub get_login_info {
         Bugzilla->check_rate_limit('token_mismatch');
         ThrowUserError('auth_invalid_token', {token => $api_token});
       }
-      $is_internal = 1;
     }
     elsif ($login_cookie && Bugzilla->usage_mode == USAGE_MODE_REST) {
 
@@ -90,28 +90,20 @@ sub get_login_info {
     # we're going to verify against the db
     detaint_natural($user_id);
 
-    my $db_cookie = $dbh->selectrow_array(
+    my $cookie_hash = hash_login_cookie($login_cookie);
+    my $db_cookie   = $dbh->selectrow_array(
       'SELECT cookie FROM logincookies WHERE cookie = ? AND userid = ?',
-      undef, ($login_cookie, $user_id)
+      undef, ($cookie_hash, $user_id)
     );
 
     # If the cookie is valid, return a valid username.
-    if (defined $db_cookie && $login_cookie eq $db_cookie) {
-
-      # forbid logging in with a cookie if only api-keys are allowed
-      if (i_am_webservice() && !$is_internal) {
-        my $user = Bugzilla::User->new({id => $user_id, cache => 1});
-        if ($user->settings->{api_key_only}->{value} eq 'on') {
-          Bugzilla->check_rate_limit('token_mismatch');
-          ThrowUserError('invalid_cookies_or_token');
-        }
-      }
+    if (defined $db_cookie && secure_compare($cookie_hash, $db_cookie)) {
 
       # If we logged in successfully, then update the lastused
       # time on the login cookie
       $dbh->do(
         "UPDATE logincookies SET lastused = NOW()
-                       WHERE cookie = ?", undef, $login_cookie
+                       WHERE cookie = ?", undef, $cookie_hash
       );
       return {user_id => $user_id};
     }

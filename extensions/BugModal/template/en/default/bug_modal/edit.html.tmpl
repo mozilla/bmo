@@ -51,12 +51,42 @@
   # count attachments
   active_attachments = 0;
   obsolete_attachments = 0;
+  external_attachments = 0;
+  # external_attachments_total also counts obsolete externals so the "Show
+  # External" button is still rendered (and the rows remain reachable) when
+  # every external attachment happens to be obsolete.
+  external_attachments_total = 0;
+  # hidden_attachments counts non-obsolete, non-external attachments marked
+  # hidden by default, so each file is in exactly one subtitle count.
+  # hidden_attachments_total counts every hidden one, obsolete and external
+  # included, so the "Show Hidden" button is rendered whenever any exist.
+  hidden_attachments = 0;
+  hidden_attachments_total = 0;
+  # downloadable_attachments matches what attachment.cgi?action=zip serves:
+  # active, non-external attachments whose data has not been deleted.
+  downloadable_attachments = 0;
+
   FOREACH attachment IN bug.attachments;
-    NEXT IF attachment.isprivate && !(user.is_insider || attachment.attacher.id == user.id || (attachment.is_bounty_attachment && bug.reporter.id == user.id)) ;
+    NEXT IF attachment.isprivate && !(user.is_insider || attachment.attacher.id == user.id) ;
+    is_external = attachment.is_external;
+    IF is_external;
+      external_attachments_total = external_attachments_total + 1;
+    END;
+    IF attachment.ishidden;
+      hidden_attachments_total = hidden_attachments_total + 1;
+    END;
     IF attachment.isobsolete;
       obsolete_attachments = obsolete_attachments + 1;
     ELSE;
       active_attachments = active_attachments + 1;
+      IF attachment.datasize && !is_external;
+        downloadable_attachments = downloadable_attachments + 1;
+      END;
+      IF is_external;
+        external_attachments = external_attachments + 1;
+      ELSIF attachment.ishidden;
+        hidden_attachments = hidden_attachments + 1;
+      END;
     END;
   END;
 
@@ -220,6 +250,9 @@
         </li>
         <li role="presentation">
           <a href="[% basepath FILTER none %]show_bug.cgi?ctype=xml&amp;id=[% bug.id FILTER uri %]" role="menuitem" tabindex="-1">XML</a>
+        </li>
+        <li role="presentation">
+          <a href="[% basepath FILTER none %]show_bug.cgi?ctype=md&amp;id=[% bug.id FILTER uri %]" role="menuitem" tabindex="-1">Markdown</a>
         </li>
       </ul>
     </div>
@@ -1235,7 +1268,7 @@
   [%
     FOREACH field IN custom_fields;
       NEXT IF field.type != constants.FIELD_TYPE_TEXTAREA;
-      NEXT IF field.name == "cf_crash_signature"; # Rendered below
+      NEXT IF field.name == "cf_crash_signature" || field.name == "cf_crash_data_url"; # Rendered below
       Hook.process('custom_field-' _ field.name);
       NEXT IF rendered_custom_fields.exists(field.name);
       INCLUDE bug_modal/field.html.tmpl
@@ -1399,11 +1432,18 @@
 [% IF active_attachments || obsolete_attachments || user.id %]
   [%
     sub = [];
+    visible_attachments = active_attachments - external_attachments - hidden_attachments;
     IF active_attachments + obsolete_attachments == 0;
       sub.push("No files");
     END;
-    IF active_attachments;
-      sub.push(active_attachments _ " file" _ (active_attachments == 1 ? "" : "s"));
+    IF visible_attachments;
+      sub.push(visible_attachments _ " file" _ (visible_attachments == 1 ? "" : "s"));
+    END;
+    IF external_attachments;
+      sub.push(external_attachments _ " external file" _ (external_attachments == 1 ? "" : "s"));
+    END;
+    IF hidden_attachments;
+      sub.push(hidden_attachments _ " hidden file" _ (hidden_attachments == 1 ? "" : "s"));
     END;
     IF obsolete_attachments;
       sub.push(obsolete_attachments _ " obsolete file" _ (obsolete_attachments == 1 ? "" : "s"));
@@ -1416,6 +1456,10 @@
     [% INCLUDE bug_modal/attachments.html.tmpl
         active_attachments = active_attachments
         obsolete_attachments = obsolete_attachments
+        external_attachments = external_attachments
+        external_attachments_total = external_attachments_total
+        hidden_attachments_total = hidden_attachments_total
+        downloadable_attachments = downloadable_attachments
     %]
   [% END %]
 [% END %]

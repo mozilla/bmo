@@ -566,6 +566,7 @@ use constant ABSTRACT_SCHEMA => {
       },
       isobsolete  => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
       isprivate   => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      ishidden    => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
       attach_size => {TYPE => 'INT4',    NOTNULL => 1, DEFAULT => 0},
     ],
     INDEXES => [
@@ -731,6 +732,60 @@ use constant ABSTRACT_SCHEMA => {
       flags_type_id_idx      => ['type_id'],
     ],
   },
+
+  flag_activity => {
+    FIELDS => [
+      id           => {TYPE => 'MEDIUMSERIAL', NOTNULL => 1, PRIMARYKEY => 1},
+      flag_when    => {TYPE => 'DATETIME',     NOTNULL => 1},
+      type_id      => {
+        TYPE       => 'INT2',
+        NOTNULL    => 1,
+        REFERENCES => {TABLE => 'flagtypes', COLUMN => 'id', DELETE => 'CASCADE'},
+      },
+      flag_id      => {TYPE => 'INT3', NOTNULL => 1},
+      setter_id    => {
+        TYPE       => 'INT3',
+        NOTNULL    => 1,
+        REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'},
+      },
+      # The user who made the change. Not always the setter: redirecting a
+      # request keeps the original setter.
+      who => {
+        TYPE       => 'INT3',
+        NOTNULL    => 1,
+        REFERENCES => {TABLE => 'profiles', COLUMN => 'userid'},
+      },
+
+      # Set to NULL when the requestee's account is deleted.
+      requestee_id => {
+        TYPE       => 'INT3',
+        REFERENCES => {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'SET NULL'},
+      },
+      bug_id       => {
+        TYPE       => 'INT3',
+        NOTNULL    => 1,
+        REFERENCES => {TABLE => 'bugs', COLUMN => 'bug_id', DELETE => 'CASCADE'},
+      },
+      attachment_id => {
+        TYPE       => 'INT5',
+        REFERENCES => {TABLE => 'attachments', COLUMN => 'attach_id', DELETE => 'CASCADE'},
+      },
+      status => {TYPE => 'CHAR(1)', NOTNULL => 1},
+    ],
+    INDEXES => [
+      flag_activity_flag_id_idx     => ['flag_id'],
+      flag_activity_type_id_idx     => ['type_id'],
+      flag_activity_bug_id_idx      => ['bug_id'],
+      flag_activity_status_when_idx => ['status', 'flag_when'],
+      flag_activity_who_idx         => ['who', 'flag_when'],
+    ],
+  },
+
+  # One row: flag changes up to this time are read from bugs_activity, later
+  # ones from flag_activity.
+  # See Bugzilla::FlagActivity->cutoff.
+  flag_activity_migration =>
+    {FIELDS => [cutoff => {TYPE => 'DATETIME', NOTNULL => 1},],},
 
   # "flagtypes" defines the types of flags that can be set.
   flagtypes => {
@@ -991,7 +1046,7 @@ use constant ABSTRACT_SCHEMA => {
       login_name     => {TYPE => 'varchar(255)', NOTNULL => 1},
       cryptpassword  => {TYPE => 'varchar(128)'},
       realname       => {TYPE => 'varchar(255)', NOTNULL => 1, DEFAULT => "''"},
-      nickname       => {TYPE => 'varchar(255)', NOTNULL => 1, DEFAULT => "''"},
+      nickname       => {TYPE => 'varchar(255)'},
       disabledtext   => {TYPE => 'MEDIUMTEXT',   NOTNULL => 1, DEFAULT => "''"},
       disable_mail   => {TYPE => 'BOOLEAN',      NOTNULL => 1, DEFAULT => 'FALSE'},
       mybugslink     => {TYPE => 'BOOLEAN',      NOTNULL => 1, DEFAULT => 'TRUE'},
@@ -1011,7 +1066,7 @@ use constant ABSTRACT_SCHEMA => {
       profiles_login_name_idx      => {FIELDS => ['login_name'], TYPE => 'UNIQUE'},
       profiles_extern_id_idx       => {FIELDS => ['extern_id'],  TYPE => 'UNIQUE'},
       profiles_modification_ts_idx => ['modification_ts'],
-      profiles_nickname_idx        => ['nickname'],
+      profiles_nickname_idx        => {FIELDS => ['nickname'], TYPE => 'UNIQUE'},
       profiles_realname_ft_idx     => {FIELDS => ['realname'], TYPE => 'FULLTEXT'},
     ],
   },
@@ -1221,7 +1276,9 @@ use constant ABSTRACT_SCHEMA => {
 
   logincookies => {
     FIELDS => [
-      cookie => {TYPE => 'varchar(22)', NOTNULL => 1},
+      # HMAC of the browser cookie, never the cookie itself. See
+      # Bugzilla::Token::hash_login_cookie.
+      cookie => {TYPE => 'varchar(64)', NOTNULL => 1},
       userid => {
         TYPE       => 'INT3',
         NOTNULL    => 1,
@@ -1847,17 +1904,23 @@ use constant ABSTRACT_SCHEMA => {
         NOTNULL    => 1,
         REFERENCES => {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'CASCADE'}
       },
-      api_key      => {TYPE => 'varchar(40)', NOTNULL => 1},
-      description  => {TYPE => 'varchar(255)'},
-      revoked      => {TYPE => 'BOOLEAN',  NOTNULL => 1, DEFAULT => 'FALSE'},
-      creation_ts  => {TYPE => 'DATETIME', NOTNULL => 1},
-      last_used    => {TYPE => 'DATETIME'},
-      last_used_ip => {TYPE => 'varchar(40)'},
-      app_id       => {TYPE => 'varchar(64)'},
-      sticky       => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'}
+      api_key        => {TYPE => 'varchar(40)', NOTNULL => 1},
+      api_key_hash   => {TYPE => 'varchar(64)'},
+      api_key_prefix => {TYPE => 'varchar(8)'},
+      description    => {TYPE => 'varchar(255)'},
+      revoked        => {TYPE => 'BOOLEAN',  NOTNULL => 1, DEFAULT => 'FALSE'},
+      creation_ts    => {TYPE => 'DATETIME', NOTNULL => 1},
+      last_used      => {TYPE => 'DATETIME'},
+      last_used_ip   => {TYPE => 'varchar(40)'},
+      app_id         => {TYPE => 'varchar(64)'},
+      sticky         => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      webhook        => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
+      last_webhook_used => {TYPE => 'DATETIME'}
     ],
     INDEXES => [
-      user_api_keys_api_key_idx        => {FIELDS => ['api_key'], TYPE => 'UNIQUE'},
+      user_api_keys_api_key_idx      => {FIELDS => ['api_key'], TYPE => 'UNIQUE'},
+      user_api_keys_api_key_hash_idx =>
+        {FIELDS => ['api_key_hash'], TYPE => 'UNIQUE'},
       user_api_keys_user_id_idx        => ['user_id'],
       user_api_keys_user_id_app_id_idx => ['user_id', 'app_id'],
     ],

@@ -211,6 +211,8 @@ sub sql_limit {
   }
 }
 
+sub sql_update_ignore { return 'UPDATE OR IGNORE'; }
+
 sub sql_from_days {
   my ($self, $days) = @_;
   return "DATETIME($days)";
@@ -225,6 +227,7 @@ sub sql_date_format {
   my ($self, $date, $format) = @_;
   $format = "%Y-%m-%d %H:%M:%S" if !$format;
   $format =~ s/\%i/\%M/g;
+  $format =~ s/\%s/\%S/g;
   return "STRFTIME(" . $self->quote($format) . ", $date)";
 }
 
