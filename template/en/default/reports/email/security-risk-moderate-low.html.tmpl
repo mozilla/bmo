@@ -17,14 +17,14 @@
 <body>
 
 <h3>Sec-Moderate by Team</h3>
-<table style="border-spacing: 0">
+<table style="border-spacing:6px 0; text-align:left;">
   <tr>
     <th>Team</th>
     <th>
         Open<br>[% results_moderate.reverse.0.date.strftime('%b-%d') FILTER html %]
     </th>
     <th>Closed<br />Last Week</th>
-    <th style="padding: 0px 15px 10px 0px; text-align: right; border-right: 1px solid grey;">Added<br />Last Week</th>
+    <th style="padding-right:6px; border-right:1px solid;">Added<br />Last Week</th>
     [% FOREACH result IN results_moderate.reverse %]
       [% NEXT IF loop.count < 2 %]
       [% LAST IF loop.count > 2 %]
@@ -45,7 +45,7 @@
             0
           [% END %]
         </td>
-      <td style="[% IF deltas_moderate.by_team.$team.closed.size %] background-color: #e6ffe6 [% END %]">
+      <td style="[% IF deltas_moderate.by_team.$team.closed.size %] background-color:#efe [% END %]">
         [% IF deltas_moderate.by_team.$team.closed.size %]
           <a
              href="[% build_bugs_link(deltas_moderate.by_team.$team.closed) FILTER html %]">
@@ -55,8 +55,8 @@
           0
         [% END %]
       </td>
-      <td style="border-right: 1px solid grey;
-                [% IF deltas_moderate.by_team.$team.added.size %] background-color: #ffe6e6 [% END %]">
+      <td style="border-right:1px solid;
+                [% IF deltas_moderate.by_team.$team.added.size %] background-color:#fee [% END %]">
         [% IF deltas_moderate.by_team.$team.added.size %]
           <a href="[% build_bugs_link(deltas_moderate.by_team.$team.added) FILTER html %]">
             +[% deltas_moderate.by_team.$team.added.size FILTER html %]
@@ -84,14 +84,14 @@
 <br/>
 
 <h3>Sec-Low by Team</h3>
-<table style="border-spacing: 0">
+<table style="border-spacing:6px 0; text-align:left;">
   <tr>
     <th>Team</th>
     <th>
         Open<br>[% results_low.reverse.0.date.strftime('%b-%d') FILTER html %]
     </th>
     <th>Closed<br />Last Week</th>
-    <th style="padding: 0px 15px 10px 0px; text-align: right; border-right: 1px solid grey;">Added<br />Last Week</th>
+    <th style="padding-right:6px; border-right:1px solid;">Added<br />Last Week</th>
     [% FOREACH result IN results_low.reverse %]
       [% NEXT IF loop.count < 2 %]
       [% LAST IF loop.count > 2 %]
@@ -112,7 +112,7 @@
             0
           [% END %]
         </td>
-      <td style="[% IF deltas_low.by_team.$team.closed.size %] background-color: #e6ffe6 [% END %]">
+      <td style="[% IF deltas_low.by_team.$team.closed.size %] background-color:#efe [% END %]">
         [% IF deltas_low.by_team.$team.closed.size %]
           <a
              href="[% build_bugs_link(deltas_low.by_team.$team.closed) FILTER html %]">
@@ -122,8 +122,8 @@
           0
         [% END %]
       </td>
-      <td style="padding: 0px 15px 10px 0px; text-align: right;  border-right: 1px solid grey;
-                [% IF deltas_low.by_team.$team.added.size %] background-color: #ffe6e6 [% END %]">
+      <td style="border-right:1px solid;
+                [% IF deltas_low.by_team.$team.added.size %] background-color:#fee [% END %]">
         [% IF deltas_low.by_team.$team.added.size %]
           <a href="[% build_bugs_link(deltas_low.by_team.$team.added) FILTER html %]">
             +[% deltas_low.by_team.$team.added.size FILTER html %]
@@ -151,15 +151,15 @@
 <br/>
 
 <h3>[% terms.Bugs %] By Severity</h3>
-<table style="border-spacing: 0">
+<table style="border-spacing:6px 0; text-align:left;">
   <tr>
-    <th>Category</th>
+    <th style="padding-right:6em;">Category</th>
     <th>
         Open<br>[% results_moderate.reverse.0.date.strftime('%b-%d') FILTER html %]
     </th>
     <th>Closed<br />Last Week</th>
     <th>Added<br />Last Week</th>
-    <th style="padding: 0px 15px 10px 0px; text-align: right; border-right: 1px solid grey;">
+    <th style="padding-right:6px; border-right:1px solid;">
       Older than <br> [% very_old_days FILTER html %] Days<br>
     </th>
     [% FOREACH result IN results_moderate.reverse %]
@@ -187,7 +187,7 @@
             0
           [% END %]
         </td>
-      <td style="[% IF deltas.by_sec_keyword.$keyword.closed.size %] background-color: #e6ffe6 [% END %]">
+      <td style="[% IF deltas.by_sec_keyword.$keyword.closed.size %] background-color:#efe [% END %]">
         [% IF deltas.by_sec_keyword.$keyword.closed.size %]
           <a href="[% build_bugs_link(deltas.by_sec_keyword.$keyword.closed) FILTER html %]">
             -[% deltas.by_sec_keyword.$keyword.closed.size FILTER html %]
@@ -196,7 +196,7 @@
           0
         [% END %]
       </td>
-      <td style="[% IF deltas.by_sec_keyword.$keyword.added.size %] background-color: #ffe6e6 [% END %]">
+      <td style="[% IF deltas.by_sec_keyword.$keyword.added.size %] background-color:#fee [% END %]">
         [% IF deltas.by_sec_keyword.$keyword.added.size %]
           <a href="[% build_bugs_link(deltas.by_sec_keyword.$keyword.added) FILTER html %]">
             +[% deltas.by_sec_keyword.$keyword.added.size FILTER html %]
@@ -205,7 +205,7 @@
           0
         [% END %]
       </td>
-      <td style="padding: 0px 15px 10px 0px; text-align: right; border-right: 1px solid grey; ">
+      <td style="border-right:1px solid; ">
         [% IF results.reverse.0.bugs_by_sec_keyword.$keyword.very_old_bugs.size %]
             <a href="[% build_bugs_link(results.reverse.0.bugs_by_sec_keyword.$keyword.very_old_bugs) FILTER html %]">
               [% results.reverse.0.bugs_by_sec_keyword.$keyword.very_old_bugs.size FILTER html %]
