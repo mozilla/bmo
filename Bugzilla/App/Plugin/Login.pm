@@ -188,6 +188,7 @@ sub register {
           || $query_params->param('Bugzilla_api_key')
           || $query_params->param('api_key');
 
+        my $login_key;
         if ($api_key_text) {
           if (my $api_key = Bugzilla::User::APIKey->new_from_key($api_key_text)) {
             my $remote_ip = $c->tx->remote_address;
@@ -203,10 +204,7 @@ sub register {
               Bugzilla->check_rate_limit('api_key_mismatch');
             }
             else {
-              _check_api_key_scope($c, $api_key);
-              $api_key->update_last_used($remote_ip);
-              $user_id = $api_key->user_id;
-              Bugzilla->request_cache->{api_key} = $api_key;
+              $login_key = $api_key;
             }
           }
           else {
@@ -219,10 +217,20 @@ sub register {
           my $user = $c->bugzilla->oauth('api:modify');
           if ($user && $user->id) {
             $user_id = $user->id;
+
+            # The token, not an API key also sent, decides what is allowed.
+            undef $login_key;
           }
           else {
             Bugzilla->check_rate_limit('api_key_mismatch');
           }
+        }
+
+        if ($login_key) {
+          _check_api_key_scope($c, $login_key);
+          $login_key->update_last_used($c->tx->remote_address);
+          $user_id = $login_key->user_id;
+          Bugzilla->request_cache->{api_key} = $login_key;
         }
       }
 

@@ -122,6 +122,18 @@ refused(
 refused(get => '/rest/prod_comp_search/frequent', $read, 'component.read');
 refused(get => '/rest/component-watching',        $read, 'full access');
 
+# When a bearer token is sent too, the API key's scopes no longer apply.
+$t->app->helper('oauth' => sub { return {user_id => $user->id} });
+$t->put_ok(
+  "/rest/bug/$id" =>
+    {'X-Bugzilla-API-Key' => $alias, Authorization => 'Bearer stub'},
+  json => {summary => 'Changed with a token'}
+)->status_is(200)->json_hasnt('/error');
+$t->get_ok("/rest/bug/$id/comment" =>
+    {'X-Bugzilla-API-Key' => $read, Authorization => 'Bearer stub'})
+  ->status_is(200)
+  ->json_hasnt('/error');
+
 # A typo in a route would leave it to "*" keys only.
 my %valid
   = (any => 1, map { $_->{name} => 1 } @{Bugzilla::User::APIKey->ALL_SCOPES});
