@@ -13,6 +13,7 @@ use Bugzilla::Extension::SearchAPI::Util qw(named_params);
 
 use Bugzilla::Bug;
 use Bugzilla::Constants;
+use Bugzilla::API::V1::Util qw(api_key_lacks_scope);
 
 sub setup_routes {
   my ($class, $r) = @_;
@@ -56,6 +57,8 @@ sub needinfo_last_seen {
   if (my $include = $self->param('include_fields')) {
     $fields = {map {$_ => 1} split /,/, $include};
   }
+  delete @$fields{qw(comments description)}
+    if api_key_lacks_scope('comment.read');
 
   my $result = [];
   foreach my $bug (@{$bugs}) {
@@ -95,6 +98,8 @@ sub assignee_last_seen {
   if (my $include = $self->param('include_fields')) {
     $fields = {map {$_ => 1} split /,/, $include};
   }
+  delete @$fields{qw(comments description)}
+    if api_key_lacks_scope('comment.read');
 
   my $result = [];
   foreach my $bug (@{$bugs}) {

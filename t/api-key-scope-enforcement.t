@@ -25,6 +25,7 @@ use Bugzilla::Test::MockParams (usebugaliases => 1);
 use Bugzilla::Test::Util qw(create_bug create_user);
 
 use Bugzilla::Bug;
+use Bugzilla::Config qw(SetParam write_params);
 use Bugzilla::User;
 use Bugzilla::User::APIKey;
 
@@ -39,8 +40,9 @@ my $bug = create_bug(
   bug_type    => 'defect',
   assigned_to => 'nobody@mozilla.org',
 );
-my $id   = $bug->id;
-my $user = create_user('scoped@bmo.test', '*');
+my $id            = $bug->id;
+my $user          = create_user('scoped@bmo.test',  '*');
+my $pulsebot_user = create_user('pulsebot@bmo.tld', '*');
 
 sub key {
   Bugzilla::User::APIKey->create({user_id => $user->id, scopes => [@_]})->api_key;
@@ -121,6 +123,82 @@ refused(
 );
 refused(get => '/rest/prod_comp_search/frequent', $read, 'component.read');
 refused(get => '/rest/component-watching',        $read, 'full access');
+
+# Some endpoints do more than the scope of their route covers.
+my $attach_url = "/rest/bug/$id/attachment";
+my %attach     = (
+  data         => 'aGk=',
+  file_name    => 'a.txt',
+  summary      => 'A file',
+  content_type => 'text/plain',
+);
+my $attach = key('attachment.write');
+$t->post_ok($attach_url => {'X-Bugzilla-API-Key' => $attach}, json => \%attach)
+  ->status_is(201);
+my ($attach_id) = keys %{$t->tx->res->json('/attachments')};
+
+foreach my $request ([post => $attach_url],
+  [put => "/rest/bug/attachment/$attach_id"])
+{
+  my ($method, $url) = @$request;
+  refused($method, $url, $attach, 'comment.write',
+    json => {%attach, comment => 'Hi'});
+  refused($method, $url, $attach, 'bug.write',
+    json => {%attach, bug_flags => [{name => 'needinfo', status => '?'}]});
+}
+allowed(
+  put => "/rest/bug/attachment/$attach_id",
+  key(qw(attachment.write comment.write)), json => {comment => 'Hi'}
+);
+
+my $write           = key('bug.write');
+my $first           = Bugzilla::Bug->new($id)->comments->[0]->id;
+my @comment_changes = (
+  {comment_is_private => {$first => \1}},
+  {commentprivacy     => {$first => \1}},
+  {comment_tags       => ['spam']},
+);
+refused(put => "/rest/bug/$id", $write, 'comment.write', json => $_)
+  foreach @comment_changes;
+refused(post => "/rest/invalid_bug_helper/close/$id", $write, 'comment.write');
+
+my $pulsebot = Bugzilla::User::APIKey->create(
+  {user_id => $pulsebot_user->id, scopes => ['bug.write']})->api_key;
+@comment_changes = ({comment => {body => 'Hi'}}, {comment_tags => ['uplift']});
+refused(
+  put => '/rest/pulsebot/bug',
+  $pulsebot, 'comment.write', json => {ids => [$id], %$_}
+) foreach @comment_changes;
+
+my $pull_requests = "/rest/githubpr/bug_pull_requests/$id";
+refused(get => $pull_requests, $read, 'attachment.read');
+SetParam('phabricator_enabled', 1);
+write_params();
+refused(get => "/rest/phabbugz/bug_revisions/$id", $read, 'attachment.read');
+SetParam('phabricator_enabled', 0);
+write_params();
+
+my $product = key('product.read');
+refused(get => "/rest/review/suggestions$_?bug_id=$id", $product, 'bug.read')
+  foreach '', '/Firefox';
+
+my $comments = key(qw(bug.read comment.read));
+my $changes
+  = "/rest/mydashboard/run_last_changes?bug_id=$id&changeddate_api=2000-01-01";
+allowed(get => $changes, $read);
+$t->json_hasnt('/results/0/last_changes/comment_html');
+allowed(get => $changes, $comments);
+$t->json_has('/results/0/last_changes/comment_html');
+
+Bugzilla->dbh->do('UPDATE profiles SET last_seen_date = ?', undef,
+  '2001-01-01');
+my $last_seen
+  = '/rest/search/assignee_last_seen?days=1&include_fields=comments,description';
+allowed(get => $last_seen, $read);
+$t->json_is('/result/0/id', $id);
+$t->json_hasnt("/result/0/$_") foreach qw(comments description);
+allowed(get => $last_seen, $comments);
+$t->json_has("/result/0/$_") foreach qw(comments description);
 
 # When a bearer token is sent too, the API key's scopes no longer apply.
 $t->app->helper('oauth' => sub { return {user_id => $user->id} });

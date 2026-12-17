@@ -26,8 +26,9 @@ use Bugzilla::Search;
 use Bugzilla::Search::Quicksearch;
 use Bugzilla::Token qw(issue_hash_token);
 use Bugzilla::Util qw(remote_ip trim);
-use Bugzilla::API::V1::Util qw(datetime_format_inbound extract_flags filter
-  filter_wants merge_request_params strip_request_params validate wants_object);
+use Bugzilla::API::V1::Util qw(api_key_lacks_scope datetime_format_inbound
+  extract_flags filter filter_wants merge_request_params require_api_key_scope
+  strip_request_params validate wants_object);
 
 our %api_field_names = reverse %{Bugzilla::Bug::FIELD_MAP()};
 
@@ -465,9 +466,8 @@ sub update {
       {scopes => ['bug.write']})
       if any { $_ ne 'alias' } keys %$params;
   }
-  return $self->user_error('api_key_insufficient_scope',
-    {scopes => ['comment.write']})
-    if exists $params->{comment} && _api_key_lacks('comment.write');
+  require_api_key_scope('comment.write')
+    if any { exists $params->{$_} } qw(comment comment_is_private comment_tags);
 
   my @bugs = map { Bugzilla::Bug->check($_) } @$ids;
 
@@ -705,18 +705,10 @@ sub _fault {
 sub _preload_bugs_comment_edit_info {
   my ($self, $bugs, $params) = @_;
 
-  return if _api_key_lacks('comment.read');
+  return if api_key_lacks_scope('comment.read');
   return unless filter_wants $params, 'comments', ['extra'];
   Bugzilla::API::V1::Util->preload_comment_edit_info(
     [map { @{$_->comments} } @$bugs]);
-}
-
-# True when the request uses an API key without the scope. A bug read with
-# such a key leaves out what that scope covers, as it does private comments.
-sub _api_key_lacks {
-  my ($scope) = @_;
-  my $api_key = Bugzilla->request_cache->{api_key};
-  return $api_key && !$api_key->has_scope($scope);
 }
 
 # A helper for get() and search(). This is done in this fashion in order
@@ -763,8 +755,8 @@ sub _bug_to_hash {
     $item{'assigned_to_detail'}
       = $util->user_to_hash($bug->assigned_to, $params, undef, 'assigned_to');
   }
-  if (!_api_key_lacks('attachment.read')
-    && filter_wants $params, 'attachments', ['extra'])
+  if (filter_wants($params, 'attachments', ['extra'])
+    && !api_key_lacks_scope('attachment.read'))
   {
     my @result;
     foreach my $attachment (@{$bug->attachments}) {
@@ -781,8 +773,8 @@ sub _bug_to_hash {
   if (filter_wants $params, 'classification') {
     $item{classification} = $self->type('string', $bug->classification);
   }
-  if (!_api_key_lacks('comment.read')
-    && filter_wants $params, 'comments', ['extra'])
+  if (filter_wants($params, 'comments', ['extra'])
+    && !api_key_lacks_scope('comment.read'))
   {
     my @result;
     my $comments
@@ -818,8 +810,8 @@ sub _bug_to_hash {
     my @depends_on = map { $self->type('int', $_) } @{$bug->dependson};
     $item{'depends_on'} = \@depends_on;
   }
-  if (!_api_key_lacks('comment.read')
-    && filter_wants $params, 'description', ['extra'])
+  if (filter_wants($params, 'description', ['extra'])
+    && !api_key_lacks_scope('comment.read'))
   {
     my $comment = Bugzilla::Comment->match({bug_id => $bug->id, LIMIT => 1})->[0];
     $item{'description'}

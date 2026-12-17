@@ -24,7 +24,7 @@ sub setup_routes {
   my ($class, $r) = @_;
   $r->get('/githubpr/bug_pull_requests/:bug_id')
     ->to('GitHubPullRequests::API::V1::PullRequests#bug_pull_requests',
-    api_key_scope => 'bug.read');
+    api_key_scope => 'attachment.read');
 }
 
 sub bug_pull_requests {

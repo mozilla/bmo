@@ -20,7 +20,8 @@ use Bugzilla::FlagType;
 use Bugzilla::Product;
 use Bugzilla::User;
 use Bugzilla::Util          qw(detaint_natural);
-use Bugzilla::API::V1::Util qw(filter merge_request_params render_options);
+use Bugzilla::API::V1::Util qw(filter merge_request_params render_options
+  require_api_key_scope);
 
 use DateTime;
 
@@ -104,11 +105,13 @@ sub suggestions {
 
   my ($bug, $product, $component);
   if (exists $params->{bug_id}) {
+    require_api_key_scope('bug.read');
     $bug       = Bugzilla::Bug->check($params->{bug_id});
     $product   = $bug->product_obj;
     $component = $bug->component_obj;
   }
   elsif (exists $params->{product}) {
+    require_api_key_scope('product.read');
     $product = Bugzilla::Product->check($params->{product});
     if (exists $params->{component}) {
       $component

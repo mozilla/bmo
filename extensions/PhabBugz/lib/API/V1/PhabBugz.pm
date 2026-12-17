@@ -18,7 +18,7 @@ use Bugzilla::Logging;
 use Bugzilla::Product;
 use Bugzilla::User;
 use Bugzilla::Util qw(trim);
-use Bugzilla::API::V1::Util qw(render_options);
+use Bugzilla::API::V1::Util qw(render_options require_api_key_scope);
 
 use Bugzilla::Extension::PhabBugz::Constants;
 use Bugzilla::Extension::PhabBugz::Revision;
@@ -72,9 +72,10 @@ sub setup_routes {
     api_key_scope => 'product.read');
 
   # Revisions and Phabricator accounts, for the bug page and user profiles
-  $r->get('/phabbugz/bug_revisions/:bug_id' => [bug_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#bug_revisions',
-    api_key_scope => 'bug.read');
+  $r->get('/phabbugz/bug_revisions/:bug_id' => [bug_id => qr/\d+/])->to(
+    'PhabBugz::API::V1::PhabBugz#bug_revisions',
+    api_key_scope => 'attachment.read'
+  );
   $r->get('/phabbugz/user/:user_id' => [user_id => qr/\d+/])
     ->to('PhabBugz::API::V1::PhabBugz#user', api_key_scope => 'user.read');
 
@@ -318,6 +319,10 @@ sub update_bugs {
     return $self->code_error('too_many_params',
       {allowed_params => \@allowed_fields});
   }
+
+  require_api_key_scope('comment.write')
+    if exists $allowed_params->{comment}
+    || exists $allowed_params->{comment_tags};
 
   # Update each bug
   foreach my $bug (@bugs) {

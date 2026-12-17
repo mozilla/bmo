@@ -18,7 +18,8 @@ use Bugzilla::Constants;
 use Bugzilla::Error;
 use Bugzilla::Template;
 use Bugzilla::Util          qw(template_var datetime_from);
-use Bugzilla::API::V1::Util qw(merge_request_params render_options);
+use Bugzilla::API::V1::Util qw(api_key_lacks_scope merge_request_params
+  render_options);
 
 use Bugzilla::Extension::MyDashboard::Queries
   qw(QUERY_DEFS query_bugs query_flags);
@@ -108,7 +109,7 @@ sub run_last_changes {
   }
   my $last_comment_id = $dbh->selectrow_array($last_comment_sth, undef, $bug->id,
     $params->{changeddate_api});
-  if ($last_comment_id) {
+  if ($last_comment_id && !api_key_lacks_scope('comment.read')) {
 
     # The query above already skips private comments for non-insiders.
     my $comment = Bugzilla::Comment->new($last_comment_id);

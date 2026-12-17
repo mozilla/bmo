@@ -16,7 +16,7 @@ use Bugzilla::BugMail;
 use Bugzilla::Constants;
 use Bugzilla::Error;
 use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params
-  render_options);
+  render_options require_api_key_scope);
 
 sub setup_routes {
   my ($class, $r) = @_;
@@ -39,6 +39,9 @@ sub close_as_invalid {
 
   my $user = $self->bugzilla->login;
   $user->id || return $self->user_error('login_required');
+
+  # Closing the bug comments on it, and may tag its comments.
+  require_api_key_scope('comment.write');
   my $dbh = Bugzilla->dbh;
 
   my ($params, $error) = merge_request_params($self);
