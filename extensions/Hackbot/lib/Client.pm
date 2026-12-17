@@ -19,7 +19,7 @@ use warnings;
 use Bugzilla;
 use Bugzilla::Extension::Hackbot::Constants;
 
-use JSON qw(decode_json);
+use JSON qw(decode_json encode_json);
 use LWP::UserAgent;
 
 sub new {
@@ -69,6 +69,33 @@ sub bug_runs {
     etag         => $result->{etag},
     runs         => $data->{runs},
   };
+}
+
+# Send a reader's feedback on a Hackbot comment, as built by
+# Bugzilla::Extension::Hackbot::Feedback. Hackbot keeps one entry per comment
+# and user, so a later call replaces an earlier one. The path and body are
+# BMO's proposal for the receiving endpoint (mozilla/ai-dev#7833).
+#
+# Returns {ok => 1} or {ok => 0, status => <http code>, errmsg => ...}
+sub submit_feedback {
+  my ($self, $feedback) = @_;
+
+  return {ok => 0, status => 0, errmsg => 'hackbot_api_url is not set'}
+    unless $self->{base_url};
+
+  my @headers = (
+    'Accept'       => 'application/json',
+    'Content-Type' => 'application/json',
+  );
+  push @headers, ('X-API-Key' => $self->{api_key}) if $self->{api_key};
+
+  my $response = $self->{ua}->post(
+    $self->{base_url} . 'feedback',
+    @headers, Content => encode_json($feedback)
+  );
+
+  return {ok => 1} if $response->is_success;
+  return {ok => 0, status => $response->code, errmsg => $response->status_line};
 }
 
 sub _get {

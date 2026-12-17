@@ -1,0 +1,30 @@
+[%# This Source Code Form is subject to the terms of the Mozilla Public
+  # License, v. 2.0. If a copy of the MPL was not distributed with this
+  # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+  #
+  # This Source Code Form is "Incompatible With Secondary Licenses", as
+  # defined by the Mozilla Public License, v. 2.0.
+  #%]
+
+[% IF error == "hackbot_feedback_disabled" %]
+  [% title = "Hackbot Feedback Disabled" %]
+  Feedback on Hackbot comments is not enabled.
+
+[% ELSIF error == "hackbot_feedback_not_hackbot" %]
+  [% title = "Not a Hackbot Comment" %]
+  Only comments written by Hackbot take feedback.
+
+[% ELSIF error == "hackbot_feedback_closed" %]
+  [% title = "Hackbot Feedback Closed" %]
+  This [% terms.bug %] no longer accepts feedback on Hackbot comments.
+
+[% ELSIF error == "hackbot_feedback_restricted" %]
+  [% title = "Hackbot Feedback Restricted" %]
+  You are not allowed to give feedback on comments on this [% terms.bug %].
+
+[% ELSIF error == "hackbot_feedback_private" %]
+  [% title = "Hackbot Feedback Not Available" %]
+  Feedback is sent to the Hackbot team, so it can only be given on public
+  comments on public [% terms.bugs %].
+
+[% END %]
