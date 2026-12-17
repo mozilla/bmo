@@ -75,6 +75,26 @@ refused(put => "/rest/bug/$id", $read, 'bug.write', json => {summary => 'x'});
 refused(get => "/rest/bug/$id/comment", $read, 'comment.read');
 refused(get => '/rest/jobqueue_status', $read, 'full access',);
 
+# A bug read leaves out what the key's scopes don't cover.
+my $fields = 'include_fields=id,comments,attachments,description';
+allowed(get => "/rest/bug/$id?$fields", $read);
+$t->json_is('/bugs/0/id', $id);
+$t->json_hasnt("/bugs/0/$_") foreach qw(comments attachments description);
+allowed(get => "/rest/bug/$id?$fields", key(qw(bug.read comment.read)));
+$t->json_is('/bugs/0/comments/0/text', 'A bug to read and change')
+  ->json_is('/bugs/0/description',     'A bug to read and change')
+  ->json_hasnt('/bugs/0/attachments');
+
+# Commenting through a bug change needs comment.write too.
+refused(
+  put => "/rest/bug/$id",
+  key('bug.write'), 'comment.write', json => {comment => {body => 'Hi'}}
+);
+allowed(
+  put => "/rest/bug/$id",
+  key(qw(bug.write comment.write)), json => {comment => {body => 'Hi'}}
+);
+
 my $alias = key('bug.alias');
 allowed(put => "/rest/bug/$id", $alias, json => {alias => 'scoped-alias'});
 is(Bugzilla::Bug->new($id)->alias, 'scoped-alias', 'bug.alias sets an alias');

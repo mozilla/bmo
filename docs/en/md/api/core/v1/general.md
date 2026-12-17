@@ -104,6 +104,10 @@ as `bug.read` or `comment.write`. Keys created before scopes existed have full
 access. Using a key on an endpoint its scopes don't cover fails with error
 code 308, which names the scope the endpoint needs.
 
+Getting or searching bugs with a key that lacks `comment.read` or
+`attachment.read` leaves out comments and the description, or attachments.
+Adding a comment while changing a bug needs `comment.write`.
+
 Send only one authentication method with each request. BMO does not combine
 credentials or choose the strongest method when more than one is supplied.
 
