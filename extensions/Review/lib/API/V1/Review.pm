@@ -30,30 +30,34 @@ sub setup_routes {
 
   # bug-id
   $r->get('/review/suggestions/:bug_id' => [bug_id => qr/\d+/])
-    ->to($to . 'suggestions');
+    ->to($to . 'suggestions', api_key_scope => 'bug.read');
 
   # product/component (the component name may contain slashes)
-  $r->get('/review/suggestions/#product/*component')->to($to . 'suggestions');
+  $r->get('/review/suggestions/#product/*component')
+    ->to($to . 'suggestions', api_key_scope => 'product.read');
 
   # just product
-  $r->get('/review/suggestions/#product')->to($to . 'suggestions');
+  $r->get('/review/suggestions/#product')
+    ->to($to . 'suggestions', api_key_scope => 'product.read');
 
-  # named parameters
-  $r->get('/review/suggestions')->to($to . 'suggestions');
+  # named parameters: a bug_id, or a product and maybe a component
+  $r->get('/review/suggestions')
+    ->to($to . 'suggestions', api_key_scope => [qw(bug.read product.read)]);
 
   # flag activity by flag id
   $r->get('/review/flag_activity/:flag_id' => [flag_id => qr/\d+/])
-    ->to($to . 'flag_activity');
+    ->to($to . 'flag_activity', api_key_scope => 'bug.read');
   $r->get('/review/flag_activity/type_name/:type_name' => [type_name => qr/\w+/])
-    ->to($to . 'flag_activity');
+    ->to($to . 'flag_activity', api_key_scope => 'bug.read');
 
   # flag activity by user or type id (an empty one is ignored, as before)
   $r->get('/review/flag_activity/:field/*value' =>
       [field => [qw(requestee setter type_id)]])
-    ->to($to . 'flag_activity', value => '');
+    ->to($to . 'flag_activity', value => '', api_key_scope => 'bug.read');
 
   # flag activity with only query strings
-  $r->get('/review/flag_activity')->to($to . 'flag_activity');
+  $r->get('/review/flag_activity')
+    ->to($to . 'flag_activity', api_key_scope => 'bug.read');
 
   # Every route above is a GET.
   $r->options("/review/$_/*any")

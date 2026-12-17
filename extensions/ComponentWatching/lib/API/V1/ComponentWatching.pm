@@ -20,6 +20,8 @@ use Bugzilla::API::V1::Util qw(merge_request_params render_options);
 sub setup_routes {
   my ($class, $r) = @_;
   my $to = 'ComponentWatching::API::V1::ComponentWatching#';
+
+  # No scope covers a user's own watch list, so only "*" keys can use these.
   $r->get('/component-watching')->to($to . 'list');
   $r->post('/component-watching')->to($to . 'add');
   $r->get('/component-watching/:id' => [id => qr/\d+/])->to($to . 'get');

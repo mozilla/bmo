@@ -26,7 +26,7 @@ sub setup_routes {
   my $routes
     = $r->under('/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
   $routes->get('/bmo/user_activity')
-    ->to('BMO::API::V1::UserActivity#user_activity');
+    ->to('BMO::API::V1::UserActivity#user_activity', api_key_scope => 'bug.read');
   $routes->options('/bmo/user_activity')->to('V1::Bug#options', allow => 'GET');
 }
 

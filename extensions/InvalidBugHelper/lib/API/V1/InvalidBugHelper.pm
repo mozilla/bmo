@@ -21,7 +21,8 @@ use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params
 sub setup_routes {
   my ($class, $r) = @_;
   $r->post('/invalid_bug_helper/close/:id' => [id => qr/\d+/])
-    ->to('InvalidBugHelper::API::V1::InvalidBugHelper#close_as_invalid');
+    ->to('InvalidBugHelper::API::V1::InvalidBugHelper#close_as_invalid',
+    api_key_scope => 'bug.write');
   $r->options('/invalid_bug_helper/close/:id' => [id => qr/\d+/])
     ->to(cb => \&render_options, allow => 'POST');
 }

@@ -29,12 +29,16 @@ sub setup_routes {
   my $to = 'MyDashboard::API::V1::MyDashboard#';
 
   # bug_interest_unmark is also served without the prefix, for backward
-  # compatibility; the other methods are newer and always had it.
+  # compatibility; the other methods are newer and always had it. No scope
+  # covers a user's own dashboard, so only "*" keys can unmark bugs.
   $r->put('/bug_interest_unmark')->to($to . 'bug_interest_unmark');
   $r->put('/mydashboard/bug_interest_unmark')->to($to . 'bug_interest_unmark');
-  $r->get('/mydashboard/run_bug_query')->to($to . 'run_bug_query');
-  $r->get('/mydashboard/run_flag_query')->to($to . 'run_flag_query');
-  $r->get('/mydashboard/run_last_changes')->to($to . 'run_last_changes');
+  $r->get('/mydashboard/run_bug_query')
+    ->to($to . 'run_bug_query', api_key_scope => 'bug.read');
+  $r->get('/mydashboard/run_flag_query')
+    ->to($to . 'run_flag_query', api_key_scope => 'bug.read');
+  $r->get('/mydashboard/run_last_changes')
+    ->to($to . 'run_last_changes', api_key_scope => 'bug.read');
 
   $r->options($_)->to(cb => \&render_options, allow => 'PUT')
     foreach qw(/bug_interest_unmark /mydashboard/bug_interest_unmark);

@@ -17,7 +17,8 @@ use Bugzilla::Extension::Hackbot::Constants;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/hackbot/bug_runs/:bug_id')->to('Hackbot::API::V1::Runs#bug_runs');
+  $r->get('/hackbot/bug_runs/:bug_id')
+    ->to('Hackbot::API::V1::Runs#bug_runs', api_key_scope => 'bug.read');
 }
 
 sub bug_runs {

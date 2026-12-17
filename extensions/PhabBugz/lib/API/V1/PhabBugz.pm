@@ -65,15 +65,18 @@ sub setup_routes {
   # Bug permission checks, for Phabricator
   $r->get('/phabbugz/check_bug/:bug_id/:user_id' =>
       [bug_id => qr/\d+/, user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#check_user_permission_for_bug');
+    ->to('PhabBugz::API::V1::PhabBugz#check_user_permission_for_bug',
+    api_key_scope => 'bug.read');
   $r->get('/phabbugz/check_enter_bug/#product/:user_id' => [user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#check_user_enter_bug_permission');
+    ->to('PhabBugz::API::V1::PhabBugz#check_user_enter_bug_permission',
+    api_key_scope => 'product.read');
 
   # Revisions and Phabricator accounts, for the bug page and user profiles
   $r->get('/phabbugz/bug_revisions/:bug_id' => [bug_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#bug_revisions');
+    ->to('PhabBugz::API::V1::PhabBugz#bug_revisions',
+    api_key_scope => 'bug.read');
   $r->get('/phabbugz/user/:user_id' => [user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#user');
+    ->to('PhabBugz::API::V1::PhabBugz#user', api_key_scope => 'user.read');
 
   $r->options('/phabbugz/check_bug/:bug_id/:user_id' =>
       [bug_id => qr/\d+/, user_id => qr/\d+/])

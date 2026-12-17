@@ -93,6 +93,15 @@ my $all = key('*');
 allowed(put => "/rest/bug/$id", $all, json => {summary => 'Changed'});
 allowed(get => '/rest/jobqueue_status', $all);
 
+# Extension routes declare their scopes too.
+refused(get => "/rest/bug_modal/edit/$id", key('comment.read'), 'bug.read');
+refused(
+  put => "/rest/bug_modal/update_comment_tags/$id",
+  $read, 'comment.write', json => {}
+);
+refused(get => '/rest/prod_comp_search/frequent', $read, 'component.read');
+refused(get => '/rest/component-watching',        $read, 'full access');
+
 # A typo in a route would leave it to "*" keys only.
 my %valid
   = (any => 1, map { $_->{name} => 1 } @{Bugzilla::User::APIKey->ALL_SCOPES});
@@ -105,5 +114,46 @@ while (my $route = shift @routes) {
 }
 ok(@declared > 50, 'routes declare scopes');
 is([grep { !$valid{$_} } @declared], [], 'and every one exists');
+
+# Only these /rest routes are left to "*" keys on purpose: no scope covers
+# them (admin data, a user's own settings and data, MFA, webhooks signed with
+# their own secret). Any other route must declare a scope.
+my %full_access_only = map { $_ => 1 } (
+  'GET /rest/jobqueue_status',
+  'GET /rest/user/mfa/#provider/enroll',
+  'POST /rest/user/mfa/verify_totp_code',
+  'GET /rest/bug_user_last_visit',
+  'GET /rest/bug_user_last_visit/:id',
+  'POST /rest/bug_user_last_visit',
+  'POST /rest/bug_user_last_visit/:id',
+  'GET /rest/webhooks/list',
+  'GET /rest/reminder',
+  'GET /rest/reminder/:id',
+  'POST /rest/reminder',
+  'DELETE /rest/reminder/:id',
+  'POST /rest/github/pull_request',
+  'POST /rest/github/push_comment',
+  'PUT /rest/bug_interest_unmark',
+  'PUT /rest/mydashboard/bug_interest_unmark',
+  'GET /rest/component-watching',
+  'POST /rest/component-watching',
+  'GET /rest/component-watching/:id',
+  'DELETE /rest/component-watching/:id',
+);
+my @undeclared;
+@routes = @{$t->app->routes->children};
+while (my $route = shift @routes) {
+  push @routes, @{$route->children};
+  my $path = $route->to_string;
+  next if @{$route->children} || $path !~ m{^/rest/};
+  my $defaults = $route->pattern->defaults;
+  next if $defaults->{cb} || exists $defaults->{api_key_scope};
+
+  # Preflight requests carry no API key.
+  push @undeclared,
+    map {"$_ $path"} grep { $_ ne 'OPTIONS' } @{$route->methods // ['ANY']};
+}
+is([sort grep { !$full_access_only{$_} } @undeclared],
+  [], 'every other /rest route declares a scope');
 
 done_testing;
