@@ -60,15 +60,27 @@ use constant NAME_FIELD => 'api_key_prefix';
 # the scope its route requires, or "*", which existing keys got and which
 # gives access to everything. Write does not imply read.
 use constant ALL_SCOPES => [
-  {name => 'bug.read',  description => 'Read bugs and their history'},
+  {
+    name        => 'bug.read',
+    description =>
+      'Read bugs and their history, and search their comments and attachments'
+  },
   {name => 'bug.write', description => 'Create and change bugs'},
   {name => 'bug.alias', description => 'Change the alias of bugs, nothing else'},
   {name => 'comment.read',  description => 'Read comments'},
-  {name => 'comment.write', description => 'Add comments and change their tags'},
+  {
+    name        => 'comment.write',
+    description =>
+      'Add and edit comments, and change their tags, privacy and reactions'
+  },
   {name => 'attachment.read',  description => 'Read attachments'},
   {name => 'attachment.write', description => 'Add and change attachments'},
   {name => 'user.read',        description => 'Read user accounts'},
-  {name => 'user.write',       description => 'Create and change user accounts'},
+  {
+    name        => 'user.write',
+    description =>
+      'Create and change user accounts, including their passwords and groups'
+  },
   {name => 'group.read',       description => 'Read groups'},
   {name => 'group.write',      description => 'Create and change groups'},
   {name => 'product.read',     description => 'Read products'},
