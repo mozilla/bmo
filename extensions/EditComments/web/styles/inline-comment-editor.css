@@ -10,10 +10,6 @@
   font-size: var(--font-size-small);
 }
 
-.comment-actions .edit-btn .icon::before {
-  content: '\E254';
-}
-
 .inline-comment-editor {
   background-color: var(--primary-region-header-background-color);
 }

@@ -1176,9 +1176,9 @@ $(function() {
     $('#changeform')
         .on('click', '.reply-btn', function(event) {
             event.preventDefault();
-            var comment_id = $(event.target).data('id');
-            var comment_no = $(event.target).data('no');
-            var comment_author = $(event.target).data('reply-name');
+            var comment_id = $(this).data('id');
+            var comment_no = $(this).data('no');
+            var comment_author = $(this).data('reply-name');
 
             var prefix = "(In reply to " + comment_author + " from comment #" + comment_no + ")\n";
             var reply_text = "";
@@ -1224,7 +1224,7 @@ $(function() {
                     reply_text = prefix + wrapReplyText($comment.text());
                     populateNewComment();
                 }
-            } else if (BUGZILLA.user.settings.quote_replies == 'simply_reply') {
+            } else if (BUGZILLA.user.settings.quote_replies == 'simple_reply') {
                 reply_text = prefix;
                 populateNewComment();
             }

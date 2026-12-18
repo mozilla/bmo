@@ -57,7 +57,7 @@
     # Hide the comment if marked as spam from users without editbugs
     NEXT IF change_set.comment && change_set.comment.tags.contains('spam') && !user.in_group('editbugs');
 
-    extra_class = change_set.comment.collapsed ? " ca-" _ change_set.comment.author.id : "";
+    extra_class = change_set.comment.collapsed ? " is-default-collapsed is-collapsed ca-" _ change_set.comment.author.id : "";
     '<div class="change-set' _ extra_class _ '" id="' _ change_set.id _ '">';
 
     extra_class = "";
@@ -129,172 +129,188 @@
   <div class="comment" data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]"
        data-tags="[% comment.tags.join(' ') FILTER html %]">
     [%# normal comment header %]
-    <table class="layout-table change-head [% extra_class FILTER none %]" id="ch-[% comment.count FILTER none %]"
-      [% IF comment.collapsed +%] style="display:none"[% END %] role="presentation">
-      <tr>
-        [% IF editors.size %]
-          <td rowspan="2" class="change-gravatar">
+    <div class="change-head [% extra_class FILTER none %]" id="ch-[% comment.count FILTER none %]">
+      <div class="change-head-main">
+        <div class="change-gravatar">
+          [% IF editors.size %]
             <img class="gravatar" src="/extensions/Gravatar/web/multiple.svg" width="32" height="32">
-          </td>
-          <td class="change-author">
-            <span class="change-authors">Multiple Authors</span>
-            [% FOREACH u IN editors %]
-              <span class="tt" title="[% u.name FILTER html %]">
-                [% INCLUDE bug_modal/user.html.tmpl
-                    u = u
-                    gravatar_size = 16
-                    gravatar_only = 1
-                %]
-              </span>
-            [% END %]
-          </td>
-        [% ELSE %]
-          <td rowspan="2" class="change-gravatar">
+          [% ELSE %]
             [% INCLUDE bug_modal/user.html.tmpl
                 u = comment.author
                 gravatar_size = 32
                 gravatar_only = 1
             %]
-          </td>
-
-          <td class="change-author">
-            [% INCLUDE bug_modal/user.html.tmpl
-                u = comment.author
-            %]
-            [% IF extra_class %]
-              <span class="user-role">[% extra_class.ucfirst FILTER none %]</span>
+          [% END %]
+        </div>
+        <div class="change-info">
+          <div class="change-author">
+            [% IF editors.size %]
+              <span class="change-authors">Multiple Authors</span>
+              [% FOREACH u IN editors %]
+                <span class="tt" title="[% u.name FILTER html %]">
+                  [% INCLUDE bug_modal/user.html.tmpl
+                      u = u
+                      gravatar_size = 16
+                      gravatar_only = 1
+                  %]
+                </span>
+              [% END %]
+            [% ELSE %]
+              [% INCLUDE bug_modal/user.html.tmpl
+                  u = comment.author
+              %]
+              [% IF extra_class %]
+                <span class="user-role">[% extra_class.ucfirst FILTER none %]</span>
+              [% END %]
+              [% Hook.process('user', 'bug/comments.html.tmpl') %]
             [% END %]
-            [% Hook.process('user', 'bug/comments.html.tmpl') %]
-          </td>
-        [% END %]
+          </div>
+          <div class="change-meta">
+            <h3 class="change-name">
+              <a href="[% basepath FILTER none %]show_bug.cgi?id=[% bug.bug_id FILTER none %]#c[% comment.count FILTER none %]">
+                [% comment.count == 0 ? "Description" : "Comment " _ comment.count ~%]
+              </a>
+            </h3>
+            &bull;
+            <div class="change-time">
+              [% INCLUDE bug_modal/rel_time.html.tmpl ts=ts %]
+            </div>
+            [% Hook.process('comment_meta', 'bug_modal/activity_stream.html.tmpl') %]
+          </div>
+        </div>
         [% Hook.process('before_comment_actions', 'bug_modal/activity_stream.html.tmpl') %]
-        <td rowspan="2" class="comment-actions"><div role="group">
-          [% IF user.is_insider && bug.check_can_change_field('longdesc', 0, 1).allowed %]
-            [% IF comment.is_private %]
-              <div class="comment-private edit-hide bz_private">
-                Private
-              </div>
-            [% END %]
-            <div class="comment-private edit-show" style="display:none">
-              <input type="hidden" value="1" name="defined_isprivate_[% comment.id FILTER none %]">
-              <input type="checkbox" name="isprivate_[% comment.id FILTER none %]"
-                  id="is-private-[% comment.id FILTER none %]"
-                  class="is-private" value="1" [%= "checked" IF comment.is_private %]>
-              <label for="is-private-[% comment.id FILTER none %]" aria-label="Mark as Private">Private</label>
+        [% IF user.is_insider && bug.check_can_change_field('longdesc', 0, 1).allowed %]
+          [% IF comment.is_private %]
+            <div class="comment-private edit-hide bz_private">
+              Private
             </div>
           [% END %]
-          [% Hook.process('comment_action', 'bug_modal/activity_stream.html.tmpl') %]
-          [% IF user.id %]
-            [% IF user.can_tag_comments %]
-              <button type="button" class="tag-btn ghost iconic" aria-label="Tag"
-                      data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]">
-                <span class="icon" aria-hidden="true"></span>
-              </button>
-            [% END %]
-            <button type="button" class="reply-btn ghost iconic" aria-label="Reply" [% 'disabled' IF !comment.body %]
-                    data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]"
-                    data-reply-name="[% comment.author.name || comment.author.nick FILTER html %]">
+          <div class="comment-private edit-show" style="display:none">
+            <input type="hidden" value="1" name="defined_isprivate_[% comment.id FILTER none %]">
+            <input type="checkbox" name="isprivate_[% comment.id FILTER none %]"
+                id="is-private-[% comment.id FILTER none %]"
+                class="is-private" value="1" [%= "checked" IF comment.is_private %]>
+            <label for="is-private-[% comment.id FILTER none %]" aria-label="Mark as Private">Private</label>
+          </div>
+        [% END %]
+        [% IF user.id %]
+          <div class="comment-actions">
+            <button type="button" class="comment-menu-btn ghost iconic" aria-label="Comment Actions"
+                    title="Comment Actions" aria-haspopup="menu" aria-expanded="false"
+                    aria-controls="comment-menu-[% comment.count FILTER none %]">
               <span class="icon" aria-hidden="true"></span>
             </button>
-          [% END %]
-          <button type="button" class="change-spinner ghost iconic" id="cs-[% comment.count FILTER none %]"
-                  aria-label="Collapse" aria-expanded="true"
-                  data-strings='{ "collapse_label": "Collapse", "expand_label": "Expanded" }'>
-            <span class="icon" aria-hidden="true"></span>
-          </button>
-        </div></td>
-      </tr>
-
-      <tr id="cr-[% comment.count FILTER none %]" [%= IF comment.collapsed %]style="display:none"[% END %]>
-        <td>
-          <h3 class="change-name">
-            <a href="[% basepath FILTER none %]show_bug.cgi?id=[% bug.bug_id FILTER none %]#c[% comment.count FILTER none %]">
-              [% comment.count == 0 ? "Description" : "Comment " _ comment.count ~%]
-            </a>
-          </h3>
-          &bull;
-          <div class="change-time">
-            [% INCLUDE bug_modal/rel_time.html.tmpl ts=ts %]
+            <div role="menu" id="comment-menu-[% comment.count FILTER none %]" aria-label="Comment Actions" hidden>
+              <button type="button" role="menuitem" tabindex="-1" class="copy-link-btn">
+                <span class="label">Copy Link</span>
+              </button>
+              [%# The `text` API field has generated lines, e.g. for an attachment, so copy the original text.
+                # For Hackbot comments, though, `text` leaves out the hidden metadata. %]
+              [% text_field = comment.hackbot ? 'text' : 'raw_text' %]
+              [% text_format = Param('use_markdown') && comment.is_markdown ? 'Markdown' : 'Text' %]
+              <button type="button" role="menuitem" tabindex="-1" class="copy-text-btn"
+                      [%= 'disabled' IF !comment.body %]
+                      data-id="[% comment.id FILTER none %]" data-field="[% text_field FILTER none %]"
+                      data-format="[% text_format FILTER none %]">
+                <span class="label">Copy [% text_format FILTER none %]</span>
+              </button>
+              [% IF user.settings.quote_replies.value != 'off' %]
+                <button type="button" role="menuitem" tabindex="-1" class="reply-btn"
+                        [%= 'disabled' IF !comment.body %]
+                        data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]"
+                        data-reply-name="[% comment.author.name || comment.author.nick FILTER html %]">
+                  <span class="label">
+                    [%~ user.settings.quote_replies.value == 'quoted_reply' ? 'Quote Reply' : 'Reply' ~%]
+                  </span>
+                </button>
+              [% END %]
+              [% edit_actions = BLOCK %]
+                [% Hook.process('comment_action', 'bug_modal/activity_stream.html.tmpl') %]
+                [% IF user.can_tag_comments %]
+                  <button type="button" role="menuitem" tabindex="-1" class="tag-btn"
+                          data-id="[% comment.id FILTER none %]" data-no="[% comment.count FILTER none %]">
+                    <span class="label">Tag</span>
+                  </button>
+                [% END %]
+              [% END %]
+              [% IF edit_actions.search('\S') %]
+                <div role="separator"></div>
+                [% edit_actions FILTER none %]
+              [% END %]
+            </div>
           </div>
-          [% Hook.process('comment_meta', 'bug_modal/activity_stream.html.tmpl') %]
-        </td>
-      </tr>
-
-      <tr id="ctag-[% comment.count FILTER none %]">
-        <td colspan="2" class="comment-tags">
+        [% END %]
+        [% PROCESS expand_button %]
+      </div>
+      <div id="ctag-[% comment.count FILTER none %]">
+        <div class="comment-tags">
           [% INCLUDE bug_modal/comment_tags.html.tmpl %]
-        </td>
-      </tr>
-    </table>
+        </div>
+      </div>
+    </div>
 
     [%# default-collapsed comment header %]
     [% IF comment.collapsed %]
-      <table class="layout-table change-head default-collapsed" id="cc-[% comment.count FILTER none %]"
-             role="presentation">
-      <tr>
-        <td class="comment-collapse-reason"
-            [% IF user.setting("ui_use_absolute_time") == "on" %]
-            title="[% comment.author.nick FILTER html %] [[% comment.creation_ts FILTER time("%Y-%m-%d %H:%M %Z") FILTER html %]]">
-            [% ELSE %]
-            title="[% comment.author.nick FILTER html %] [[% comment.creation_ts FILTER time_duration FILTER html %]]">
-            [% END %]
-            Comment hidden ([% comment.collapsed_reason FILTER html %])
-        </td>
-        <td class="comment-actions">
-          <button type="button" class="change-spinner ghost iconic" id="ccs-[% comment.count FILTER none %]"
-                  aria-label="[% comment.collapsed ? 'Expand' : 'Collapse' %]"
-                  aria-expanded="[% comment.collapsed ? 'false' : 'true' %]"
-                  data-strings='{ "collapse_label": "Collapse", "expand_label": "Expanded" }'>
-            <span class="icon" aria-hidden="true"></span>
-          </button>
-        </td>
-      </tr>
-      </table>
+      <div class="change-head default-collapsed" id="cc-[% comment.count FILTER none %]">
+        <div class="change-head-main">
+          <div class="comment-collapse-reason"
+              [% IF user.setting("ui_use_absolute_time") == "on" %]
+              title="[% comment.author.nick FILTER html %] [[% comment.creation_ts FILTER time("%Y-%m-%d %H:%M %Z") FILTER html %]]">
+              [% ELSE %]
+              title="[% comment.author.nick FILTER html %] [[% comment.creation_ts FILTER time_duration FILTER html %]]">
+              [% END %]
+              Comment hidden ([% comment.collapsed_reason FILTER html %])
+          </div>
+          [% PROCESS expand_button %]
+        </div>
+      </div>
     [% END %]
   </div>
+[% END %]
+
+[%# Only shown while the change set is collapsed %]
+[% BLOCK expand_button %]
+  <button type="button" class="expand-btn ghost iconic" aria-label="Expand" title="Expand"
+          aria-expanded="false">
+    <span class="icon" aria-hidden="true"></span>
+  </button>
 [% END %]
 
 [% BLOCK activity_header %]
   [% action = activities.0 %]
   <div class="change" id="a[% id FILTER none %]">
-    <table class="layout-table change-head [% extra_class FILTER none %]" role="presentation">
-      <tr>
-        <td rowspan="2" class="change-gravatar">
+    <div class="change-head [% extra_class FILTER none %]">
+      <div class="change-head-main">
+        <div class="change-gravatar">
           [% INCLUDE bug_modal/user.html.tmpl
               u = action.who
               gravatar_size = 32
               gravatar_only = 1
           %]
-        </td>
-        <td class="change-author">
-          [% INCLUDE bug_modal/user.html.tmpl
-              u = action.who
-          %]
-          [% IF extra_class %]
-            <span class="user-role">[% extra_class.ucfirst FILTER none %]</span>
-          [% END %]
-          [% Hook.process('user', 'bug/changes.html.tmpl') %]
-        </td>
-        <td rowspan="2" class="comment-actions"><div role="group">
-          <button type="button" class="change-spinner ghost iconic" id="as-[% id FILTER none %]"
-                  aria-label="Collapse" aria-expanded="true"
-                  data-strings='{ "collapse_label": "Collapse", "expand_label": "Expanded" }'>
-            <span class="icon" aria-hidden="true"></span>
-          </button>
-        </div></td>
-      </tr>
-      <tr id="ar-[% id FILTER none %]">
-        <td>
-          <h3 class="change-name">
-            <a href="[% basepath FILTER none %]show_bug.cgi?id=[% bug.bug_id FILTER none %]#[% id FILTER none %]">Updated</a>
-          </h3>
-          &bull;
-          <div class="change-time">
-            [% INCLUDE bug_modal/rel_time.html.tmpl ts=action.when %]
+        </div>
+        <div class="change-info">
+          <div class="change-author">
+            [% INCLUDE bug_modal/user.html.tmpl
+                u = action.who
+            %]
+            [% IF extra_class %]
+              <span class="user-role">[% extra_class.ucfirst FILTER none %]</span>
+            [% END %]
+            [% Hook.process('user', 'bug/changes.html.tmpl') %]
           </div>
-        </td>
-      </tr>
-    </table>
+          <div class="change-meta">
+            <h3 class="change-name">
+              <a href="[% basepath FILTER none %]show_bug.cgi?id=[% bug.bug_id FILTER none %]#[% id FILTER none %]">Updated</a>
+            </h3>
+            &bull;
+            <div class="change-time">
+              [% INCLUDE bug_modal/rel_time.html.tmpl ts=action.when %]
+            </div>
+          </div>
+        </div>
+        [% PROCESS expand_button %]
+      </div>
+    </div>
   </div>
 [% END %]
 
@@ -303,8 +319,7 @@
     [% att = comment.attachment; link = 'attachment.cgi?id=' _ att.id %]
     <div id="att-[% att.id FILTER none %]"
          class="attachment[% " patch" IF att.ispatch; " obsolete" IF att.isobsolete; " deleted" IF !att.datasize %]"
-         data-id="[% att.id FILTER none %]" itemscope itemtype="http://schema.org/MediaObject"
-         [% IF comment.collapsed +%] style="display:none"[% END ~%]>
+         data-id="[% att.id FILTER none %]" itemscope itemtype="http://schema.org/MediaObject">
       <meta itemprop="name" content="[% att.filename FILTER html %]">
       <meta itemprop="contentSize" content="[% att.datasize FILTER none %]">
       <meta itemprop="encodingFormat" content="[% att.mimetype FILTER html %]">
@@ -332,8 +347,7 @@
   <div
       class="comment-text [%= "markdown-body" IF Param('use_markdown') && comment.is_markdown %]
             [%= "bz_private" IF comment.is_private %][%= "empty" IF comment.body == "" %]"
-      id="ct-[% comment.count FILTER none %]" data-comment-id="[% comment.id FILTER none %]"
-      [% IF comment.collapsed +%] style="display:none"[% END ~%]>
+      id="ct-[% comment.count FILTER none %]" data-comment-id="[% comment.id FILTER none %]">
     [%~ IF comment.body != "" ~%]
       [%~ comment.body_full({ exclude_attachment => 1 }) FILTER renderMarkdown(bug, comment) ~%]
     [%~ ELSIF comment.count == 0 ~%]
@@ -350,11 +364,7 @@
 [%
   BLOCK activity_body;
     RETURN IF activity.cc_only && !change_set.cc_only;
-    style = "";
-    IF change_set.comment && change_set.comment.collapsed;
-      style = ' style="display:none"';
-    END;
-    '<div class="activity"' _ style _ '>';
+    '<div class="activity">';
 
     FOREACH change IN activity.changes;
       NEXT IF change.fieldname == 'cc';

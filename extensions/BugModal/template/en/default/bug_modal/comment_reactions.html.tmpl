@@ -16,8 +16,7 @@
     || (bug.restrict_comments && !user.in_group(Param('restrict_comments_group'))) %]
 
 [% IF !reaction_disabled || total_count %]
-  <div id="cre-[% comment.count FILTER none %]" class="comment-reactions"
-       [% IF comment.collapsed +%] style="display:none"[% END %]>
+  <div id="cre-[% comment.count FILTER none %]" class="comment-reactions">
     [% IF !reaction_disabled %]
       <button type="button" class="anchor">
         <span class="icon" aria-label="Toggle Reaction Picker"></span>
