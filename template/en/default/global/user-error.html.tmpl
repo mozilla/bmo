@@ -134,6 +134,10 @@
     [% title = "Invalid API Key Scope" %]
     <code>[% scope FILTER html %]</code> is not an API key scope.
 
+  [% ELSIF error == "api_key_scope_none" %]
+    [% title = "No API Key Scope" %]
+    Select at least one scope for the new API key.
+
   [% ELSIF error == "attachment_bug_id_mismatch" %]
     [% title = "Invalid Attachments" %]
     You tried to perform an action on attachments from different [% terms.bugs %].

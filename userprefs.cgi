@@ -921,6 +921,9 @@ sub SaveApiKey {
     my $description = $cgi->param('new_description');
     my $webhook     = $cgi->param('new_key_webhook') ? 1 : 0;
     my @scopes      = $cgi->param('new_scope');
+
+    # A key with no scope could do nothing.
+    ThrowUserError('api_key_scope_none') unless @scopes || $webhook;
     if ($user->mfa) {
       push @mfa_events,
         {

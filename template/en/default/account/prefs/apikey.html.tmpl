@@ -146,12 +146,13 @@ generated for you.</p>
 </p>
 
 <p>
-  Select what the new key gives access to. A key with none selected has no
-  access. Write access does not include read access.
+  Select what the new key gives access to, at least one scope. Write access
+  does not include read access.
 </p>
 <ul class="apikey-scopes">
   <li>
-    <input type="checkbox" name="new_scope" value="*" id="new_scope_all">
+    <input type="checkbox" name="new_scope" value="*" id="new_scope_all"
+      checked>
     <label for="new_scope_all">
       <b>Full access</b>: everything your account can do, also what no scope
       below covers. Any scope selected with it is ignored.</label>

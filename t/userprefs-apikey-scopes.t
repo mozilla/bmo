@@ -77,8 +77,8 @@ $props{$mfa_user->id} = {secret => $secret};
 
 my $t = Test::Mojo->new('Bugzilla::App');
 
-# Creates a key with these scopes ticked, and returns it.
-sub create_key {
+# Posts the creation of a key with these scopes ticked.
+sub post_key {
   my (@scopes) = @_;
   my $login = {Cookie => $cookie};
   $t->get_ok('/userprefs.cgi?tab=apikey' => $login)
@@ -87,7 +87,7 @@ sub create_key {
     'the scopes can be ticked');
   my ($token) = $t->tx->res->body =~ /name="token" value="([^"]+)"/;
 
-  $t->post_ok(
+  return $t->post_ok(
     '/userprefs.cgi' => $login,
     form             => {
       tab             => 'apikey',
@@ -97,8 +97,12 @@ sub create_key {
       new_description => "scopes: @scopes",
       new_scope       => \@scopes,
     }
-  )->status_is(200)->content_like(qr/Your new API key is/);
+  );
+}
 
+# Creates a key with these scopes ticked, and returns it.
+sub create_key {
+  post_key(@_)->status_is(200)->content_like(qr/Your new API key is/);
   return last_key($user);
 }
 
@@ -114,7 +118,12 @@ my $key = create_key(qw(bug.read bug.alias));
 is($key->scopes, [qw(bug.read bug.alias)], 'the key has the scopes ticked');
 $t->content_like(qr/bug\.read, bug\.alias/, 'and the page lists them');
 
-is(create_key()->scopes, [], 'a key with none ticked has no scope');
+my $before = last_key($user)->id;
+post_key()->content_like(qr/Select at least one scope/,
+  'a key needs at least one scope');
+is(last_key($user)->id, $before, 'and none is created without one');
+$t->get_ok('/userprefs.cgi?tab=apikey' => {Cookie => $cookie})
+  ->element_exists('#new_scope_all[checked]', 'full access is ticked first');
 
 is(create_key(qw(* bug.read))->scopes,
   ['*'], 'full access needs no other scope');
