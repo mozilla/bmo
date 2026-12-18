@@ -200,6 +200,18 @@ $(function() {
             }
         });
 
+    // Full access includes every scope: while it is ticked, they show ticked
+    // and cannot be changed.
+    const $scopes = $('input[name="new_scope"]').not('#new_scope_all');
+    $('#new_scope_all')
+        .change(function() {
+            if (this.checked) {
+                $scopes.prop('checked', true);
+            }
+            $scopes.prop('disabled', this.checked);
+        })
+        .change();
+
     $('#new_key')
         .change(function(event) {
             if ($(this).is(':checked')) {
