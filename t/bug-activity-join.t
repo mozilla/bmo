@@ -56,10 +56,12 @@ sub round_trip {
 }
 
 my %values = (
-  'hyphen split' => ('a' x 200) . '-' . ('b' x 100),
-  'hard split'   => 'x' x 300,
-  'space split'  => 'word ' x 60,
-  'comma split'  => 'w,' x 150,
+  'hyphen split'                   => ('a' x 200) . '-' . ('b' x 100),
+  'hard split'                     => 'x' x 300,
+  'space split'                    => 'word ' x 60,
+  'comma split'                    => 'w,' x 150,
+  'three chunk hard split'         => 'x' x 600,
+  'hard split after a space split' => ('word ' x 10) . ('y' x 600),
 );
 foreach my $split (sort keys %values) {
   is(round_trip($values{$split}), $values{$split}, "$split joins back as is");

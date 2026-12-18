@@ -5016,9 +5016,13 @@ sub GetBugActivity {
   my $changes         = [];
   my $incomplete_data = 0;
 
+  # Raw rows behind the last pushed change, as split by LogActivityEntry
+  my %last_chunk;
+
   foreach my $entry (@$list) {
     my ($fieldname, $activity_id, $attachid, $when, $removed, $added, $who, $comment_id)
       = @$entry;
+    my %chunk = (removed => $removed, added => $added);
     my %change;
     my $activity_visible = 1;
     my $last_change = @$changes[-1] || {};
@@ -5086,9 +5090,10 @@ sub GetBugActivity {
         && ($attachid   || 0) == ($operation->{'attachid'}   || 0))
       {
         my $old_change = pop @$changes;
-        $removed
-          = _join_activity_entries($fieldname, $old_change->{'removed'}, $removed);
-        $added = _join_activity_entries($fieldname, $old_change->{'added'}, $added);
+        $removed = _join_activity_entries($fieldname, $old_change->{'removed'},
+          $removed, $last_chunk{removed});
+        $added = _join_activity_entries($fieldname, $old_change->{'added'},
+          $added, $last_chunk{added});
       }
 
       # If user has 'editbugs', show all bug ids.
@@ -5139,6 +5144,7 @@ sub GetBugActivity {
       }
 
       push(@$changes, \%change);
+      %last_chunk = %chunk;
     }
   }
 
@@ -5151,7 +5157,7 @@ sub GetBugActivity {
 }
 
 sub _join_activity_entries {
-  my ($field, $current_change, $new_change) = @_;
+  my ($field, $current_change, $new_change, $previous_chunk) = @_;
 
   # We need to insert characters as these were removed by old
   # LogActivityEntry code.
@@ -5177,7 +5183,7 @@ sub _join_activity_entries {
   }
 
   # Hyphen and hard splits never dropped a separator, in any era
-  if ($current_change =~ /-$/ || length($current_change) == MAX_LINE_LENGTH) {
+  if ($previous_chunk =~ /-$/ || length($previous_chunk) == MAX_LINE_LENGTH) {
     return $current_change . $new_change;
   }
 
