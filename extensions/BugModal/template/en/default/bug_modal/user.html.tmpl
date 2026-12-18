@@ -38,11 +38,7 @@ END;
 
     [% ELSE %]
       [% IF gravatar_size %]
-        [% IF u.is_bot %]
-          <img src="[% basepath FILTER none %]extensions/BMO/web/images/bot.svg" class="gravatar"
-        [% ELSE %]
-          <img src="[% u.gravatar(gravatar_size * 2) FILTER none %]" class="gravatar"
-        [% END %]
+        <img src="[% u.gravatar(gravatar_size * 2) FILTER none %]" class="gravatar"
           width="[% gravatar_size FILTER none %]" height="[% gravatar_size FILTER none %]">
       [% END %]
       [% IF gravatar_only && user.id %]

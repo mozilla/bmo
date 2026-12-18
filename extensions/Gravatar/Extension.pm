@@ -14,6 +14,7 @@ use warnings;
 use base qw(Bugzilla::Extension);
 
 use Bugzilla::Extension::Gravatar::Data qw( %gravatar_user_map );
+use Bugzilla::Hook;
 use Bugzilla::User::Setting;
 use Bugzilla::API::V1::Util qw(filter_wants);
 use Digest::MD5 qw(md5_hex);
@@ -27,6 +28,12 @@ BEGIN {
 
 sub _user_gravatar {
   my ($self, $size) = @_;
+
+  # Allow other extensions to provide their own image for the user
+  my $url;
+  Bugzilla::Hook::process('user_gravatar', {user => $self, url => \$url});
+  return $url if $url;
+
   if (
     (
          $self->setting('show_my_gravatar')

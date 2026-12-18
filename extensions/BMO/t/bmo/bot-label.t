@@ -51,6 +51,8 @@ foreach my $login (sort keys %is_bot) {
   my $user = bless {login_name => $login}, 'Bugzilla::User';
   is($user->is_bot, $is_bot{$login},
     "$login is " . ($is_bot{$login} ? 'a bot' : 'not a bot'));
+  like($user->gravatar, qr{^/.*/bot\.svg$}, '... and has the bot icon')
+    if $is_bot{$login};
 }
 
 # The web server reads params from the database, so put this one back afterwards.
@@ -135,6 +137,16 @@ SKIP: {
     my $src  = $icon ? $icon->attr('src') : '';
     is($src =~ m{/bot\.svg$} ? 1 : 0,
       $type eq 'human' ? 0 : 1, '... and the expected icon');
+  }
+
+  # The icon is not specific to the bug page.
+  foreach my $user ($admin, $bot) {
+    my $image
+      = mojo_user_agent()
+      ->get("$ENV{BZ_BASE_URL}user_profile?user_id=@{[$user->id]}")
+      ->result->dom->at('#gravatar');
+    is(($image ? $image->attr('src') : '') =~ m{/bot\.svg$} ? 1 : 0,
+      $user->is_bot, $user->login . ' has the expected icon on the profile page');
   }
 }
 
