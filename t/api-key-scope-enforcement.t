@@ -295,7 +295,7 @@ while (my $route = shift @routes) {
   my $path = $route->to_string;
   next if @{$route->children} || $path !~ m{^/rest/};
   my $defaults = $route->pattern->defaults;
-  next if $defaults->{cb} || exists $defaults->{api_key_scope};
+  next if $defaults->{cb} || defined $defaults->{api_key_scope};
 
   # Preflight requests carry no API key.
   push @undeclared,
