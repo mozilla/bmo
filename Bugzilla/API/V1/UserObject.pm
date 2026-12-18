@@ -46,21 +46,26 @@ sub setup_routes {
   my $routes
     = $r->under('/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
 
-  $routes->get('/whoami')->to('V1::UserObject#whoami');
+  $routes->get('/whoami')->to('V1::UserObject#whoami', api_key_scope => 'any');
   $routes->options('/whoami')->to('V1::UserObject#options', allow => 'GET');
 
   # Must come before /user/#id_or_name, which would otherwise match it.
-  $routes->get('/user/suggest')->to('V1::UserObject#suggest');
+  $routes->get('/user/suggest')
+    ->to('V1::UserObject#suggest', api_key_scope => 'user.read');
   $routes->options('/user/suggest')->to('V1::UserObject#options', allow => 'GET');
 
   # Likewise, and its OPTIONS route must not be answered by the /user/#id_or_name one.
-  $routes->post('/user/offer_account_by_email')->to('V1::UserObject#offer_account_by_email');
+  $routes->post('/user/offer_account_by_email')
+    ->to('V1::UserObject#offer_account_by_email', api_key_scope => 'user.write');
   $routes->options('/user/offer_account_by_email')->to('V1::UserObject#options', allow => 'POST');
 
-  $routes->get('/user')->to('V1::UserObject#get');
-  $routes->post('/user')->to('V1::UserObject#create');
-  $routes->get('/user/#id_or_name')->to('V1::UserObject#get');
-  $routes->put('/user/#id_or_name')->to('V1::UserObject#update');
+  $routes->get('/user')->to('V1::UserObject#get', api_key_scope => 'user.read');
+  $routes->post('/user')
+    ->to('V1::UserObject#create', api_key_scope => 'user.write');
+  $routes->get('/user/#id_or_name')
+    ->to('V1::UserObject#get', api_key_scope => 'user.read');
+  $routes->put('/user/#id_or_name')
+    ->to('V1::UserObject#update', api_key_scope => 'user.write');
 
   $routes->options('/user')->to('V1::UserObject#options', allow => 'GET, POST');
   $routes->options('/user/#id_or_name')

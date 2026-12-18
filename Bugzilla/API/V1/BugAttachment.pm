@@ -21,7 +21,7 @@ use Bugzilla::Flag;
 use Bugzilla::Util qw(detaint_natural remote_ip trim);
 use Bugzilla::API::V1::Util
   qw(coerce_booleans extract_flags merge_request_params
-  strip_request_params translate validate);
+  require_api_key_scope strip_request_params translate validate);
 
 use constant ATTACHMENT_MAPPED_SETTERS =>
   {file_name => 'filename', summary => 'description',};
@@ -41,12 +41,15 @@ sub setup_routes {
   my $routes
     = $r->under('/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
 
-  $routes->get('/bug/#id/attachment')->to('V1::BugAttachment#attachments');
-  $routes->post('/bug/#id/attachment')->to('V1::BugAttachment#add_attachment');
+  $routes->get('/bug/#id/attachment')
+    ->to('V1::BugAttachment#attachments', api_key_scope => 'attachment.read');
+  $routes->post('/bug/#id/attachment')
+    ->to('V1::BugAttachment#add_attachment', api_key_scope => 'attachment.write');
   $routes->get('/bug/attachment/#attachment_id')
-    ->to('V1::BugAttachment#attachments');
+    ->to('V1::BugAttachment#attachments', api_key_scope => 'attachment.read');
   $routes->put('/bug/attachment/#attachment_id')
-    ->to('V1::BugAttachment#update_attachment');
+    ->to('V1::BugAttachment#update_attachment',
+    api_key_scope => 'attachment.write');
 
   $routes->options('/bug/#id/attachment')
     ->to('V1::BugAttachment#options', allow => 'GET, POST');
@@ -134,6 +137,14 @@ sub attachments {
   return $self->render(json => {bugs => \%bugs, attachments => \%attachments});
 }
 
+# Adding or changing an attachment can also comment on its bug and set the
+# flags of the bug, which attachment.write doesn't cover.
+sub _check_bug_change_scopes {
+  my ($params) = @_;
+  require_api_key_scope('comment.write') if trim($params->{comment} // '');
+  require_api_key_scope('bug.write')     if $params->{bug_flags};
+}
+
 # POST /bug/<id>/attachment
 sub add_attachment {
   my ($self) = @_;
@@ -151,6 +162,7 @@ sub add_attachment {
   defined $params->{data}
     || return $self->code_error('param_required', {param => 'data'});
   $params->{data} = decode_base64($params->{data});
+  _check_bug_change_scopes($params);
 
   my $dbh = Bugzilla->dbh;
 
@@ -236,6 +248,7 @@ sub update_attachment {
 
   my ($params, $error, $vars) = $self->_request_params;
   return $self->user_error($error, $vars) if $error;
+  _check_bug_change_scopes($params);
 
   my $dbh = Bugzilla->dbh;
   my $ids = delete $params->{ids};

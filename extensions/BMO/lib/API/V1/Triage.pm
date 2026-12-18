@@ -17,7 +17,8 @@ use JSON::XS;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/bmo/triage_owners')->to('BMO::API::V1::Triage#triage_owners');
+  $r->get('/bmo/triage_owners')
+    ->to('BMO::API::V1::Triage#triage_owners', api_key_scope => 'component.read');
 }
 
 sub triage_owners {

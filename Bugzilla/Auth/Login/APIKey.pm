@@ -74,6 +74,10 @@ sub get_login_info {
       ThrowUserError('api_key_revoked');
     }
 
+    # No route here declares the scope it needs.
+    ThrowUserError('api_key_insufficient_scope', {scopes => ['*']})
+      unless $api_key->has_scope('*');
+
     $api_key->update_last_used($remote_ip);
     $self->set_app_id($api_key->app_id);
 

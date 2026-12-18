@@ -10,6 +10,8 @@
   # api_keys: array. Array of api keys this user has.
   # any_revoked: boolean. True is any keys have been revoked.
   # new_key: object. The API key just created, if any.
+  # available_scopes: array of hashes with a name and a description. The
+  #   scopes a new key can have.
   #%]
 
 [% webhook_bot = user.in_group('github-webhook-bot') %]
@@ -51,6 +53,7 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
     <th>Description (optional)</th>
     <th>Created</th>
     <th>Last used</th>
+    <th>Scopes</th>
     <th>Sticky</th>
     <th>Revoked</th>
   </tr>
@@ -80,6 +83,17 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
       [% ELSE %]
         <td class="center"><i>never used</i></td>
       [% END %]
+      <td>
+        [% IF api_key.webhook %]
+          <i>none: signs webhooks only</i>
+        [% ELSIF api_key.scopes.grep('^\*$').size %]
+          Full access
+        [% ELSIF api_key.scopes.size %]
+          [% api_key.scopes.join(', ') FILTER html %]
+        [% ELSE %]
+          <i>none</i>
+        [% END %]
+      </td>
       <td class="center">
       <input type="checkbox" value="1"
           name="sticky_[% api_key.id FILTER html %]"
@@ -99,7 +113,7 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
     </tr>
   [% END %]
   [% UNLESS api_keys.size %]
-    <tr><td colspan="4">You don't have any API keys.</td></tr>
+    <tr><td colspan="7">You don't have any API keys.</td></tr>
   [% END %]
 </tbody>
 </table>
@@ -130,4 +144,27 @@ generated for you.</p>
   [% END %]
   [% INCLUDE "mfa/protected.html.tmpl" %]
 </p>
+
+<p>
+  Select what the new key gives access to, at least one scope. Write access
+  does not include read access.
+</p>
+<ul class="apikey-scopes">
+  <li>
+    <input type="checkbox" name="new_scope" value="*" id="new_scope_all"
+      checked>
+    <label for="new_scope_all">
+      <b>Full access</b>: everything your account can do, including every scope
+      below and also what no scope covers. Untick it to pick scopes.</label>
+  </li>
+  [% FOREACH scope IN available_scopes %]
+    <li>
+      <input type="checkbox" name="new_scope" value="[% scope.name FILTER html %]"
+        id="new_scope_[% scope.name FILTER html %]">
+      <label for="new_scope_[% scope.name FILTER html %]">
+        <code>[% scope.name FILTER html %]</code>:
+        [% scope.description FILTER html %]</label>
+    </li>
+  [% END %]
+</ul>
 

@@ -17,7 +17,9 @@ use Bugzilla::User;
 use Bugzilla::Util qw(generate_random_password trim);
 use Bugzilla::Error;
 
-use Digest::SHA qw(hmac_sha256_hex sha256_hex);
+use Digest::SHA     qw(hmac_sha256_hex sha256_hex);
+use List::MoreUtils qw(any uniq);
+use Mojo::JSON      qw(decode_json encode_json);
 
 #####################################################################
 # Overridden Constants that are used as methods
@@ -31,6 +33,7 @@ use constant DB_COLUMNS => qw(
   api_key_hash
   api_key_prefix
   webhook
+  scopes
   app_id
   description
   revoked
@@ -46,11 +49,46 @@ use constant VALIDATORS     => {
   app_id      => \&_check_app_id,
   description => \&_check_description,
   revoked     => \&Bugzilla::Object::check_boolean,
+  scopes      => \&_check_scopes,
   sticky      => \&Bugzilla::Object::check_boolean,
   webhook     => \&_check_webhook,
 };
 use constant LIST_ORDER => 'id';
 use constant NAME_FIELD => 'api_key_prefix';
+
+# What a key can be given access to. A request may only use a key that has
+# the scope its route requires, or "*", which existing keys got and which
+# gives access to everything. Write does not imply read.
+use constant ALL_SCOPES => [
+  {
+    name        => 'bug.read',
+    description =>
+      'Read bugs and their history, and search their comments and attachments'
+  },
+  {name => 'bug.write', description => 'Create and change bugs'},
+  {name => 'bug.alias', description => 'Change the alias of bugs, nothing else'},
+  {name => 'comment.read',  description => 'Read comments'},
+  {
+    name        => 'comment.write',
+    description =>
+      'Add and edit comments, and change their tags, privacy and reactions'
+  },
+  {name => 'attachment.read',  description => 'Read attachments'},
+  {name => 'attachment.write', description => 'Add and change attachments'},
+  {name => 'user.read',        description => 'Read user accounts'},
+  {
+    name        => 'user.write',
+    description =>
+      'Create and change user accounts, including their passwords and groups'
+  },
+  {name => 'group.read',       description => 'Read groups'},
+  {name => 'group.write',      description => 'Create and change groups'},
+  {name => 'product.read',     description => 'Read products'},
+  {name => 'product.write',    description => 'Create products'},
+  {name => 'component.read',   description => 'Read components'},
+  {name => 'component.write',  description => 'Create and change components'},
+  {name => 'classification.read', description => 'Read classifications'},
+];
 
 # Exclude these objects from memcached
 use constant USE_MEMCACHED => 0;
@@ -69,6 +107,17 @@ sub creation_ts    { return $_[0]->{creation_ts} }
 sub last_used      { return $_[0]->{last_used} }
 sub last_used_ip   { return $_[0]->{last_used_ip} }
 sub sticky         { return $_[0]->{sticky} }
+
+# The column holds a JSON array.
+sub scopes {
+  my ($self) = @_;
+  return $self->{_scopes} //= decode_json($self->{scopes});
+}
+
+sub has_scope {
+  my ($self, $scope) = @_;
+  return any { $_ eq '*' || $_ eq $scope } @{$self->scopes};
+}
 
 # Helpers
 sub user {
@@ -108,7 +157,10 @@ sub set_sticky      { $_[0]->set('sticky',      $_[1]); }
 # Validators
 sub run_create_validators {
   my ($class, $params) = @_;
-  $params = $class->SUPER::run_create_validators($params);
+
+  # A new key has no access unless given some. The column defaults to "*"
+  # for the keys that pods on the previous code create during the deploy.
+  $params = $class->SUPER::run_create_validators({scopes => [], %$params});
   $params->{creation_ts}
     ||= Bugzilla->dbh->selectrow_array('SELECT LOCALTIMESTAMP(0)');
 
@@ -190,6 +242,20 @@ sub _webhook_key_secret {
 sub _check_api_key     { return generate_random_password(40); }
 sub _check_description { return trim($_[1]) || ''; }
 
+sub _check_scopes {
+  my ($invocant, $scopes) = @_;
+  state $valid = {'*' => 1, map { $_->{name} => 1 } @{ALL_SCOPES()}};
+  $scopes //= [];
+  foreach my $scope (@$scopes) {
+    ThrowUserError('api_key_scope_invalid', {scope => $scope})
+      unless defined $scope && $valid->{$scope};
+  }
+
+  # Full access already gives every scope.
+  return encode_json(['*']) if any { $_ eq '*' } @$scopes;
+  return encode_json([uniq @$scopes]);
+}
+
 # A webhook key whose secret cannot be derived would be useless.
 sub _check_webhook {
   my ($invocant, $value) = @_;
@@ -252,6 +318,11 @@ Returns the API key whose text is C<$text>, or C<undef>. Looks it up by its
 hash; a key without a hash yet, created by the code before bug 2092676, is
 looked up by its text and gets its hash. Never returns a webhook key.
 
+=item C<ALL_SCOPES>
+
+The scopes a key can have, an array reference of hashes with a C<name> and a
+C<description>.
+
 =item C<derive_webhook_secret($id)>
 
 The secret of the webhook key whose id is C<$id>.
@@ -300,6 +371,15 @@ Set when the key is created, and cannot be changed.
 
 The secret of a webhook key, C<undef> for other keys. It is not stored but
 derived from the key's id and the C<webhook_key_secret> of localconfig.
+
+=item C<scopes>
+
+The scopes of the key, an array reference of names from C<ALL_SCOPES>, or
+C<*> for access to everything. A key created with no C<scopes> has none.
+
+=item C<has_scope($scope)>
+
+True if the key has C<$scope> or C<*>.
 
 =item C<description>
 

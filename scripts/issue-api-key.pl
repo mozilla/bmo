@@ -30,6 +30,7 @@ my $params = {
   user_id     => $user->id,
   description => $description,
   api_key     => $given_api_key,
+  scopes      => ['*'],
 };
 
 if ($given_api_key) {

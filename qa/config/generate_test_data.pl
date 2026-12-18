@@ -165,7 +165,8 @@ foreach my $username (@usernames) {
       Bugzilla::User::APIKey->create_special({
         user_id     => $new_user->id,
         description => 'API key for Test User',
-        api_key     => $config->{$username . '_user_api_key'}
+        api_key     => $config->{$username . '_user_api_key'},
+        scopes      => ['*'],
       });
     }
   }

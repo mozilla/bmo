@@ -23,12 +23,14 @@ use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params
 sub setup_routes {
   my ($class, $r) = @_;
   my $to = 'EditComments::API::V1::EditComments#';
-  $r->get('/editcomments/comment')->to($to . 'comments');
+  $r->get('/editcomments/comment')
+    ->to($to . 'comments', api_key_scope => 'comment.read');
   $r->get('/editcomments/comment/:comment_id' => [comment_id => qr/\d+/])
-    ->to($to . 'comments');
+    ->to($to . 'comments', api_key_scope => 'comment.read');
   $r->put('/editcomments/comment/:comment_id' => [comment_id => qr/\d+/])
-    ->to($to . 'update_comment');
-  $r->put('/editcomments/revision')->to($to . 'modify_revision');
+    ->to($to . 'update_comment', api_key_scope => 'comment.write');
+  $r->put('/editcomments/revision')
+    ->to($to . 'modify_revision', api_key_scope => 'comment.write');
 
   $r->options('/editcomments/comment')
     ->to(cb => \&render_options, allow => 'GET');

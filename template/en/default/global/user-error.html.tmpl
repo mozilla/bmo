@@ -118,6 +118,26 @@
     [% title = "Invalid API key" %]
     The API key you specified has been revoked by the user that created it.
 
+  [% ELSIF error == "api_key_insufficient_scope" %]
+    [% title = "API Key Scope Required" %]
+    [% IF scopes.0 == '*' %]
+      This request needs an API key with full access.
+    [% ELSE %]
+      This request needs an API key with the
+      [% FOREACH scope IN scopes %]
+        <code>[% scope FILTER html %]</code>[% ' or' UNLESS loop.last %]
+      [% END %]
+      scope.
+    [% END %]
+
+  [% ELSIF error == "api_key_scope_invalid" %]
+    [% title = "Invalid API Key Scope" %]
+    <code>[% scope FILTER html %]</code> is not an API key scope.
+
+  [% ELSIF error == "api_key_scope_none" %]
+    [% title = "No API Key Scope" %]
+    Select at least one scope for the new API key.
+
   [% ELSIF error == "attachment_bug_id_mismatch" %]
     [% title = "Invalid Attachments" %]
     You tried to perform an action on attachments from different [% terms.bugs %].

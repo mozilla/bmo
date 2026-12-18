@@ -870,6 +870,9 @@ sub update_table_definitions {
   # Bug 2092676 - xavier.lhour@gmail.com
   _add_user_api_keys_hash();
 
+  # Bug 2043835 - xavier.lhour@gmail.com
+  _add_user_api_keys_scopes();
+
   # Bug 2085398 - xavier.lhour@gmail.com
   # After _migrate_flag_state_activity, so that flags with copied rows are
   # skipped.
@@ -4688,6 +4691,12 @@ sub _add_flag_activity_who {
   # record who made the change: the setter is the best value available. Runs
   # every time, on the index above.
   $dbh->do('UPDATE flag_activity SET who = setter_id WHERE who IS NULL');
+}
+
+# Existing keys get "*", which gives access to everything.
+sub _add_user_api_keys_scopes {
+  Bugzilla->dbh->bz_add_column('user_api_keys', 'scopes',
+    {TYPE => 'varchar(1024)', NOTNULL => 1, DEFAULT => q{'["*"]'}});
 }
 
 sub _add_user_api_keys_hash {
