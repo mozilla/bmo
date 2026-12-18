@@ -996,12 +996,13 @@ sub _user_can_triage { $_[0]->in_group('can_triage_bugs') }
 # Bot accounts are registered with an address on one of the reserved domains.
 sub _user_is_bot { $_[0]->login =~ BOT_LOGIN_RE ? 1 : 0 }
 
-# Called by the Gravatar extension. Bots have a dedicated icon.
+# Called by the Gravatar extension. Bots have a dedicated icon. Like other
+# gravatars, it has an absolute URL because the REST API returns it too.
 sub user_gravatar {
   my ($self, $args) = @_;
   return unless $args->{user}->is_bot;
   ${$args->{url}}
-    = Bugzilla->localconfig->basepath . 'extensions/BMO/web/images/bot.svg';
+    = Bugzilla->localconfig->urlbase . 'extensions/BMO/web/images/bot.svg';
 }
 
 sub _product_default_platform_id { $_[0]->{default_platform_id} }

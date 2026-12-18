@@ -51,7 +51,7 @@ foreach my $login (sort keys %is_bot) {
   my $user = bless {login_name => $login}, 'Bugzilla::User';
   is($user->is_bot, $is_bot{$login},
     "$login is " . ($is_bot{$login} ? 'a bot' : 'not a bot'));
-  like($user->gravatar, qr{^/.*/bot\.svg$}, '... and has the bot icon')
+  like($user->gravatar, qr{^https?://.+/bot\.svg$}, '... and has the bot icon')
     if $is_bot{$login};
 }
 
