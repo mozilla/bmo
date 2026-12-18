@@ -5172,7 +5172,9 @@ sub _join_activity_entries {
   }
 
   # Assume bug_file_loc contain a single URL, don't insert a delimiter
-  if ($field eq 'bug_file_loc') {
+  # User Story history has always preserved every character when splitting
+  # values into chunks, so concatenate those chunks directly.
+  if ($field eq 'bug_file_loc' || $field eq 'cf_user_story') {
     return $current_change . $new_change;
   }
 
