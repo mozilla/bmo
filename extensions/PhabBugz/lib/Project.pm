@@ -61,6 +61,10 @@ sub new_from_query {
       return $class->new($result->{result}{data}[0]);
     }
   }
+
+  # Not found (or not visible to the bot): undef, or an empty list so list
+  # builders such as Revision::_build_projects skip it.
+  return;
 }
 
 sub BUILDARGS {
