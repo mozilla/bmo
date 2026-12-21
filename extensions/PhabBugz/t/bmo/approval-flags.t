@@ -210,6 +210,87 @@ sub approval_flags {
     {}, 'changes-planned never creates a flag');
 }
 
+# The author moves a revision out of WIP (bug 2036489). They are not one of
+# the revision's reviewers, and it is not a new revision.
+{
+  my ($revision, $attachment, $raw)
+    = revision_attachment(status => 'changes-planned');
+  apply_flags($attachment, $revision, $author_phab, 1);
+  is_deeply(approval_flags($attachment),
+    {}, 'a WIP revision starts without an approval request');
+
+  $raw->{fields}{status}{value} = 'needs-review';
+  apply_flags($attachment, reload($revision), $author_phab, 0);
+  is_deeply(
+    approval_flags($attachment),
+    {'approval-mozilla-beta' => '?'},
+    'the author moving a revision from WIP to needs-review requests approval'
+  );
+  my ($flag) = grep { $_->name eq 'approval-mozilla-beta' }
+    @{Bugzilla::Attachment->new($attachment->id)->flags};
+  is($flag->setter->id, $author->id, 'requested by the revision author');
+
+  apply_flags($attachment, reload($revision), $author_phab, 0);
+  is_deeply(
+    approval_flags($attachment),
+    {'approval-mozilla-beta' => '?'},
+    'another update by the author leaves the request alone'
+  );
+
+  $raw->{fields}{status}{value} = 'changes-planned';
+  apply_flags($attachment, reload($revision), $author_phab, 0);
+  is_deeply(approval_flags($attachment),
+    {}, 'the author moving the revision back to WIP withdraws the request');
+
+  $raw->{fields}{status}{value} = 'needs-review';
+  apply_flags($attachment, reload($revision), $author_phab, 0);
+  is_deeply(
+    approval_flags($attachment),
+    {'approval-mozilla-beta' => '?'},
+    'moving it out of WIP again requests approval again'
+  );
+}
+
+{
+  my ($revision, $attachment)
+    = revision_attachment(status => 'changes-planned');
+  apply_flags($attachment, $revision, $author_phab, 0);
+  is_deeply(approval_flags($attachment),
+    {}, 'an author update to a WIP revision creates no flag');
+}
+
+# An author update never grants or rejects approval
+foreach my $status (qw(accepted needs-revision)) {
+  my ($revision, $attachment)
+    = revision_attachment(
+    status    => $status,
+    reviewers => [{phid => $relman_phab->{phid}, status => 'accepted'}]);
+  apply_flags($attachment, $revision, $author_phab, 0);
+  is_deeply(approval_flags($attachment),
+    {}, "an author update to an $status revision creates no flag");
+}
+
+{
+  # The release manager flow is unchanged.
+  my ($revision, $attachment, $raw)
+    = revision_attachment(status => 'changes-planned');
+  $raw->{fields}{status}{value} = 'needs-review';
+  apply_flags($attachment, reload($revision), $author_phab, 0);
+  $raw->{attachments}{reviewers}{reviewers} = [{
+    reviewerPHID => $relman_phab->{phid},
+    status       => 'accepted',
+    isBlocking   => false,
+    actorPHID    => $relman_phab->{phid}
+  }];
+  $raw->{fields}{status}{value} = 'accepted';
+  apply_flags($attachment, reload($revision), $relman_phab, 0);
+  is_deeply(
+    approval_flags($attachment),
+    {'approval-mozilla-beta' => '+'},
+    'a release manager can still grant a request made after leaving WIP'
+  );
+}
+
 # Abandoning a revision rejects its approval request
 foreach my $case (['pending', '?'], ['granted', '+']) {
   my ($what, $before) = @$case;

@@ -93,11 +93,24 @@ sub set_attachment_approval_flags {
         last;
       }
     }
+
+    # The author is not a reviewer of their own revision, so the loop finds
+    # nothing when they move a revision out of WIP (changes-planned) to
+    # needs-review. Their request for approval is the revision's own status.
+    # Only the statuses the author can set apply: `+` and `-` are decisions of
+    # a release manager, which the loop above covers.
+    if ( !$status
+      && $revision->author->id == $phab_user->id
+      && $revision->status =~ /^(?:changes-planned|draft|needs-review)$/)
+    {
+      $reviewer_status = $revision->status;
+      $status          = $revision_status_flag_map->{$reviewer_status};
+    }
   }
 
   if (!$status) {
     INFO( "Approval flag status not found for revision status '"
-        . $reviewer_status
+        . ($reviewer_status // $revision->status)
         . "'");
     return;
   }
