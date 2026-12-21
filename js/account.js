@@ -207,6 +207,8 @@ $(function() {
         .change(function() {
             if (this.checked) {
                 $scopes.prop('checked', true);
+            } else {
+                $scopes.prop('checked', false);
             }
             $scopes.prop('disabled', this.checked);
         })
