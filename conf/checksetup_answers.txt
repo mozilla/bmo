@@ -65,6 +65,14 @@ $answer{'bmo_etl_service_account'} = 'test';
 $answer{'bmo_etl_project_id'}      = 'test';
 $answer{'bmo_etl_dataset_id'}      = 'bugzilla';
 
+$answer{'github_user_map_sync_enabled'}     = 1;
+$answer{'github_user_map_base_url'}         = 'http://bq:9050';
+$answer{'github_user_map_service_account'}  = 'test';
+$answer{'github_user_map_project_id'}       = 'test';
+$answer{'github_user_map_table_project_id'} = 'test';
+$answer{'github_user_map_dataset_id'}       = 'mozcloud';
+$answer{'github_user_map_table_id'}         = 'person_api_staff_members';
+
 $answer{'duo_uri'} = 'http://localhost:8001';
 $answer{'duo_client_id'} = '6rZ3KnrL04uyGjLd8foO';
 $answer{'duo_client_secret'} = '3vg6cm0Gj0DpC6ZJACXdZ1NrVRi1AhkwjfXnlFaJ';

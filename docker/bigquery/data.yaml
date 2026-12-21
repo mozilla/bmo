@@ -187,3 +187,42 @@ projects:
                 type: BOOL
               - name: snapshot_date
                 type: DATE
+      # Stand-in for moz-fx-data-shared-prod.mozcloud.person_api_staff_members,
+      # read by extensions/BMO/bin/sync_github_users.pl. Unlike the tables above
+      # (which the ETL export writes to) this one is seeded with rows, because
+      # the sync script only ever reads it. The real table has more columns.
+      # Both of the ones we query are nullable strings there too.
+      - id: mozcloud
+        tables:
+          - id: person_api_staff_members
+            columns:
+              - name: email
+                type: STRING
+                mode: REQUIRED
+              - name: github_username
+                type: STRING
+              - name: bugzilla_email
+                type: STRING
+            data:
+              - email: editbugs@staff.test
+                github_username: bmo-sync-editbugs
+                bugzilla_email: editbugs@mozilla.test
+              # Padded duplicate, and a conflicting account that sorts first
+              # but is disabled: neither may displace the row above.
+              - email: padded@staff.test
+                github_username: "bmo-sync-editbugs "
+                bugzilla_email: editbugs@mozilla.test
+              - email: former@staff.test
+                github_username: bmo-sync-editbugs
+                bugzilla_email: a-former@mozilla.test
+              - email: canconfirm@staff.test
+                github_username: BMO-Sync-Canconfirm
+                bugzilla_email: " canconfirm@mozilla.test "
+              - email: nobody@staff.test
+                github_username: bmo-sync-nobody
+                bugzilla_email: no-such-account@mozilla.test
+              # Most staff have linked only one account, or neither.
+              - email: no-bugzilla@staff.test
+                github_username: bmo-sync-no-bugzilla
+              - email: no-github@staff.test
+                bugzilla_email: admin@mozilla.test

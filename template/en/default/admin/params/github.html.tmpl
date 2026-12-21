@@ -58,5 +58,46 @@
     "rate limit from 60 to 5000 requests per hour. A fine-grained token with " _
     "read-only 'Pull requests' access (or a classic token with 'public_repo' " _
     "scope) is sufficient for public repositories."
+
+  github_pr_auto_assign_enabled =>
+    "When a pull request is linked to an unassigned bug, assign that bug to the " _
+    "pull request author. The author's GitHub account is matched to a Bugzilla " _
+    "account using the github_user_map table, which is populated nightly by " _
+    "extensions/BMO/bin/sync_github_users.pl. Bugs that already have an " _
+    "assignee are never changed."
+
+  github_user_map_sync_enabled =>
+    "Allow extensions/BMO/bin/sync_github_users.pl to run. Turn this off to " _
+    "stop the nightly GitHub account sync without unsetting the BigQuery " _
+    "parameters below."
+
+  github_user_map_base_url =>
+    "Base URL of the BigQuery REST API used to read the GitHub to Bugzilla " _
+    "account mapping, e.g. https://bigquery.googleapis.com/bigquery/v2."
+
+  github_user_map_service_account =>
+    "Google service account used with Workload Identity to obtain an OAuth2 " _
+    "access token for the BigQuery API."
+
+  github_user_map_project_id =>
+    "BigQuery project ID the query job runs in and is billed to. The service " _
+    "account must be able to create query jobs here; normally this is the " _
+    "same project as bmo_etl_project_id."
+
+  github_user_map_table_project_id =>
+    "BigQuery project ID containing the SRE-managed account mapping dataset, " _
+    "e.g. moz-fx-data-shared-prod. This may differ from " _
+    "github_user_map_project_id; the service account only needs read access " _
+    "to the table here."
+
+  github_user_map_dataset_id =>
+    "BigQuery dataset ID containing the SRE-managed account mapping table, " _
+    "e.g. mozcloud."
+
+  github_user_map_table_id =>
+    "BigQuery table ID holding the linked accounts, e.g. " _
+    "person_api_staff_members. The table must " _
+    "expose the columns named by GITHUB_USERNAME_COLUMN and " _
+    "BUGZILLA_EMAIL_COLUMN in extensions/BMO/bin/sync_github_users.pl."
   }
 %]

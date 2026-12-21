@@ -26,6 +26,7 @@ use Bugzilla::Extension::TrackingFlags::Flag::Bug;
 use Digest::SHA qw(hmac_sha256_hex sha256_hex);
 use JSON::Validator::Joi qw(joi);
 use Mojo::Util  qw(secure_compare);
+use Try::Tiny;
 
 use constant BUG_RE => qr/\b[Bb]ug(?:[ -]|: )(\d+)\b/;
 
@@ -75,6 +76,12 @@ sub pull_request {
       html_url => joi->string->required,
       title    => joi->string->required,
       number   => joi->integer->required,
+
+      # Optional: GitHub always sends it, but older callers and our own
+      # tests post trimmed payloads and must keep working. Null is allowed
+      # because GitHub's schema permits it for an author it cannot name.
+      user => joi->props({login => joi->type(['string', 'null'])})
+        ->type(['object', 'null']),
     }),
     repository =>
       joi->required->object->props({full_name => joi->string->required,})
@@ -166,7 +173,15 @@ sub pull_request {
       is_markdown => (Bugzilla->params->{use_markdown} ? 1 : 0)
     }
   );
-  $bug->update($timestamp);
+
+  # Assign the bug to whoever opened the pull request. We deliberately use the
+  # author from the payload rather than the account that called this endpoint:
+  # the webhook is delivered by a shared bot account, so the caller tells us
+  # nothing about who actually wrote the code.
+  my $assigned
+    = $self->_auto_assign_bug($bug, $payload->{pull_request}->{user}->{login});
+
+  my $changes = $bug->update($timestamp);
 
   # Fixup attachments with same github pull request but on different bugs
   my %other_bugs;
@@ -212,6 +227,10 @@ sub pull_request {
     $attachment->bug->update($timestamp);
     $attachment->update($timestamp);
   }
+
+  # Attaching the pull request URL has always been silent, but handing a bug
+  # to a new owner and changing its status without telling anyone is not.
+  $self->_send_assignment_mail($bug, $changes) if $assigned;
 
   # Return new attachment id when successful
   return $self->render(json => {error => 0, id => $attachment->id});
@@ -480,6 +499,116 @@ sub push_comment {
 
   # Return comment id when successful
   return $self->render(json => {error => 0, bugs => \%update_bugs});
+}
+
+# Assign $bug to the Bugzilla account linked to $github_username, if we know
+# of one, and move it out of an unowned status. Returns true if the bug was
+# assigned. Nothing here is fatal: the pull request has already been attached
+# by the time we are called, and failing the request would make GitHub
+# redeliver the webhook and attach it a second time.
+sub _auto_assign_bug {
+  my ($self, $bug, $github_username) = @_;
+
+  return 0 if !Bugzilla->params->{github_pr_auto_assign_enabled};
+  return 0 if !$github_username;
+
+  my $assigned = 0;
+
+  # Under ERROR_MODE_MOJO, Throw*Error stashes the error on the controller and
+  # dies with no message. That would leave a caught error behind for the reply
+  # to report later, and give our warnings nothing to say, so have errors die
+  # with their message instead until we are done. Both try blocks below fall
+  # through to the one place that puts the old mode back, so do not return
+  # from this sub before then.
+  my $old_error_mode = Bugzilla->error_mode;
+  Bugzilla->error_mode(ERROR_MODE_DIE);
+
+  try {
+    # is_unassigned and the mapping table both come from the BMO extension
+    # rather than from core, so load them inside the try: if that extension
+    # is ever disabled we must not die here and leave the attachment behind
+    # with no comment or activity.
+    require Bugzilla::Extension::BMO::GitHubUserMap;
+
+    # Never take a bug away from whoever already owns it.
+    return if !$bug->is_unassigned;
+
+    my $assignee
+      = Bugzilla::Extension::BMO::GitHubUserMap->get_user($github_username);
+    return if !$assignee;
+
+    # Being a bug's assignee grants read access to it whatever its groups say
+    # (see Bugzilla::User::visible_bugs), so assigning an account that cannot
+    # already see the bug would disclose it. We are running as the all-groups
+    # automation user, which is why this has to be asked of the prospective
+    # assignee and not of Bugzilla->user.
+    if (!$assignee->can_see_bug($bug->id)) {
+      WARN('Not auto-assigning bug '
+          . $bug->id
+          . ' to '
+          . $assignee->login
+          . " ($github_username): that account cannot see the bug.");
+      return;
+    }
+
+    $bug->set_assigned_to($assignee);
+    $assigned = 1;
+  }
+  catch {
+    WARN("Unable to auto-assign bug " . $bug->id . " to $github_username: $_");
+  };
+
+  # A bug with a real assignee should not be left sitting in an unowned
+  # status. Installations that predate the CONFIRMED/IN_PROGRESS rename
+  # (bugzilla.mozilla.org among them) still call those statuses NEW and
+  # ASSIGNED, so go by whichever names the workflow actually offers rather
+  # than assuming either set. This is attempted separately from the assignment
+  # above so that a workflow which refuses the transition does not also cost
+  # us the assignee, and so that the warning says what actually failed.
+  try {
+    return if !$assigned;
+    return
+      if !grep { $bug->bug_status eq $_ } qw(UNCONFIRMED NEW CONFIRMED REOPENED);
+
+    # statuses_available rather than status->can_change_to, because that is
+    # what set_bug_status validates against: it also applies the per-field
+    # change permissions and drops UNCONFIRMED in products that disallow it.
+    my %available = map { $_->name => 1 } @{$bug->statuses_available};
+    foreach my $status (qw(ASSIGNED IN_PROGRESS)) {
+      next if !$available{$status};
+      $bug->set_bug_status($status);
+      last;
+    }
+  }
+  catch {
+    WARN('Auto-assigned bug '
+        . $bug->id
+        . " to $github_username but could not update its status: $_");
+  };
+
+  Bugzilla->error_mode($old_error_mode);
+
+  return $assigned;
+}
+
+# Notify the new assignee and everyone else on the bug. send_changes rather
+# than BugMail::Send so that the previous owner and any blocked bugs hear too.
+# Not fatal, and run with ERROR_MODE_DIE, for the reasons _auto_assign_bug
+# gives: the bug has already been changed by the time we are called.
+sub _send_assignment_mail {
+  my ($self, $bug, $changes) = @_;
+
+  my $old_error_mode = Bugzilla->error_mode;
+  Bugzilla->error_mode(ERROR_MODE_DIE);
+
+  try {
+    $bug->send_changes($changes);
+  }
+  catch {
+    WARN('Auto-assigned bug ' . $bug->id . " but could not send bugmail: $_");
+  };
+
+  Bugzilla->error_mode($old_error_mode);
 }
 
 # Verify the request signature and identify which webhook credential signed it.

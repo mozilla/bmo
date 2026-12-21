@@ -1173,6 +1173,8 @@ sub sanitycheck_check {
 sub db_sanitize {
   print "deleting reporter's user-agents...\n";
   Bugzilla->dbh->do("TRUNCATE TABLE bug_user_agent");
+  print "deleting GitHub account mappings...\n";
+  Bugzilla->dbh->do("TRUNCATE TABLE github_user_map");
 }
 
 sub bug_start_of_set_all {
@@ -1457,6 +1459,30 @@ sub db_schema_abstract_schema {
     ],
     INDEXES =>
       [bmo_etl_locked_name_idx => {FIELDS => ['name'], TYPE => 'UNIQUE'}],
+  };
+
+  # Maps a GitHub account to the Bugzilla account belonging to the same person.
+  # Populated nightly from an SRE-managed BigQuery dataset by
+  # extensions/BMO/bin/sync_github_users.pl; nothing else writes to it.
+  # github_username is always stored lowercased because GitHub logins are
+  # case-insensitive.
+  $args->{schema}->{github_user_map} = {
+    FIELDS => [
+      id              => {TYPE => 'INTSERIAL',    NOTNULL => 1, PRIMARYKEY => 1,},
+      github_username => {TYPE => 'VARCHAR(255)', NOTNULL => 1,},
+      user_id         => {
+        TYPE       => 'INT3',
+        NOTNULL    => 1,
+        REFERENCES =>
+          {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'CASCADE',},
+      },
+      last_updated => {TYPE => 'DATETIME', NOTNULL => 1,},
+    ],
+    INDEXES => [
+      github_user_map_username_idx =>
+        {FIELDS => ['github_username'], TYPE => 'UNIQUE'},
+      github_user_map_user_id_idx => {FIELDS => ['user_id']},
+    ],
   };
 
   # Recorded Future

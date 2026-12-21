@@ -12,6 +12,7 @@ use lib qw(lib ../../lib ../../local/lib/perl5);
 
 use Bugzilla;
 use Bugzilla::Logging;
+use Bugzilla::User;
 
 use MIME::Base64 qw(decode_base64);
 use Mojo::JSON 'true';
@@ -253,5 +254,206 @@ $t->post_ok(
     'X-GitHub-Event'      => 'ping'
     } => json => $payload
 )->status_is(200)->json_is('/error' => 0);
+
+# Auto-assignment of the bug to the pull request author.
+#
+# The mapping comes from the nightly BigQuery sync, so run it for real here
+# against the BigQuery emulator seeded in docker/bigquery/data.yaml. That
+# fixture also holds rows with only one account linked, a row naming a Bugzilla
+# account that does not exist, a padded duplicate, and a conflicting row for the
+# disabled account created here.
+my $disabled_login = 'a-former@mozilla.test';
+if (!Bugzilla::User->new({name => $disabled_login})) {
+  Bugzilla::User->create({
+    login_name    => $disabled_login,
+    cryptpassword => 'github-sync-disabled-passw0rd!',
+    disabledtext  => 'Disabled for the GitHub sync test',
+    disable_mail  => 1,
+  });
+}
+ok(!Bugzilla::User->check({name => $disabled_login})->is_enabled,
+  'the conflicting account is disabled');
+
+is(
+  system(
+    'cd /app && perl -I/app -I/app/local/lib/perl5'
+      . ' extensions/BMO/bin/sync_github_users.pl --quiet --test'
+  ),
+  0,
+  'sync_github_users.pl succeeded'
+);
+
+my $mapped = Bugzilla->dbh->selectall_hashref(
+  'SELECT github_username, user_id FROM github_user_map', 'github_username');
+
+is(scalar keys %{$mapped}, 2, 'rows with no Bugzilla account were skipped');
+ok($mapped->{'bmo-sync-editbugs'},   'editbugs mapping imported');
+ok($mapped->{'bmo-sync-canconfirm'}, 'mixed case username was lowercased');
+
+my $assignee = Bugzilla::User->check({name => $config->{editbugs_user_login}});
+is($mapped->{'bmo-sync-editbugs'}->{user_id},
+  $assignee->id, 'editbugs mapping points at the right account');
+
+$t->post_ok(
+  $url . 'rest/bug' => {'X-Bugzilla-API-Key' => $api_key} => json => $new_bug)
+  ->status_is(200)->json_has('/id');
+
+my $bug_id_3 = $t->tx->res->json->{id};
+
+$payload = {
+  action       => 'opened',
+  pull_request => {
+    html_url => 'https://github.com/mozilla-bteam/bmo/pull/2',
+    title    => "Bug $bug_id_3 - Test GitHub PR Auto Assign",
+    number   => 2,
+    # Mixed case on purpose: GitHub logins are case-insensitive.
+    user => {login => 'BMO-Sync-EditBugs'},
+  },
+  repository => {full_name => 'foo/bar'}
+};
+
+$t->post_ok(
+  $url
+    . 'rest/github/pull_request' => {
+    'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
+    'X-GitHub-Event'      => 'pull_request'
+    } => json => $payload
+)->status_is(200)->json_has('/id');
+
+$t->get_ok($url . "rest/bug/$bug_id_3" => {'X-Bugzilla-API-Key' => $api_key})
+  ->status_is(200)
+  ->json_is('/bugs/0/assigned_to' => $config->{editbugs_user_login})
+
+  # Fresh installs name this status IN_PROGRESS; installs old enough to
+  # predate the rename (production BMO) still call it ASSIGNED.
+  ->json_like('/bugs/0/status' => qr/^(?:ASSIGNED|IN_PROGRESS)$/);
+
+# GitHub's schema allows a null author, which must still be linked.
+foreach my $case ([6, undef], [7, {login => undef}]) {
+  my ($number, $user) = @{$case};
+  $payload = {
+    action       => 'opened',
+    pull_request => {
+      html_url => "https://github.com/mozilla-bteam/bmo/pull/$number",
+      title    => "Bug $bug_id_3 - Test GitHub PR Null Author",
+      number   => $number,
+      user     => $user,
+    },
+    repository => {full_name => 'foo/bar'}
+  };
+
+  $t->post_ok(
+    $url
+      . 'rest/github/pull_request' => {
+      'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
+      'X-GitHub-Event'      => 'pull_request'
+      } => json => $payload
+  )->status_is(200)->json_is('/error' => 0)->json_has('/id');
+}
+
+# An author we have no mapping for must leave the bug alone.
+$t->post_ok(
+  $url . 'rest/bug' => {'X-Bugzilla-API-Key' => $api_key} => json => $new_bug)
+  ->status_is(200)->json_has('/id');
+
+my $bug_id_4 = $t->tx->res->json->{id};
+
+$payload = {
+  action       => 'opened',
+  pull_request => {
+    html_url => 'https://github.com/mozilla-bteam/bmo/pull/3',
+    title    => "Bug $bug_id_4 - Test GitHub PR Auto Assign",
+    number   => 3,
+    user     => {login => 'someone-we-do-not-know'},
+  },
+  repository => {full_name => 'foo/bar'}
+};
+
+$t->post_ok(
+  $url
+    . 'rest/github/pull_request' => {
+    'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
+    'X-GitHub-Event'      => 'pull_request'
+    } => json => $payload
+)->status_is(200)->json_has('/id');
+
+$t->get_ok($url . "rest/bug/$bug_id_4" => {'X-Bugzilla-API-Key' => $api_key})
+  ->status_is(200)->json_is('/bugs/0/assigned_to' => 'nobody@mozilla.org');
+
+# A bug that already has an assignee is never taken away from them.
+$t->put_ok($url
+    . "rest/bug/$bug_id_4" => {'X-Bugzilla-API-Key' => $api_key} => json =>
+    {assigned_to => $config->{canconfirm_user_login}})->status_is(200);
+
+$payload->{pull_request}->{html_url}
+  = 'https://github.com/mozilla-bteam/bmo/pull/4';
+$payload->{pull_request}->{number}     = 4;
+$payload->{pull_request}->{user}->{login} = 'bmo-sync-editbugs';
+
+$t->post_ok(
+  $url
+    . 'rest/github/pull_request' => {
+    'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
+    'X-GitHub-Event'      => 'pull_request'
+    } => json => $payload
+)->status_is(200)->json_has('/id');
+
+$t->get_ok($url . "rest/bug/$bug_id_4" => {'X-Bugzilla-API-Key' => $api_key})
+  ->status_is(200)
+  ->json_is('/bugs/0/assigned_to' => $config->{canconfirm_user_login});
+
+# A bug the webhook cannot see is left alone entirely. Nothing authenticates
+# this route, so the check at the top of pull_request() is made as the
+# logged-out user: a group-restricted bug never reaches the attachment or the
+# auto-assignment code at all. _auto_assign_bug() checks the prospective
+# assignee's own access as well, because being a bug's assignee grants read
+# access to it and that check must not depend on this one; this route cannot
+# reach it, so extensions/BMO/t/bmo/github_auto_assign.t covers it directly.
+my $secret_bug = {
+  product     => 'Firefox',
+  component   => 'General',
+  summary     => 'Test GitHub PR Auto Assign Visibility',
+  type        => 'defect',
+  version     => 'unspecified',
+  severity    => 'blocker',
+  description => 'This is a new test bug',
+  groups      => ['Master'],
+};
+
+$t->post_ok($url
+    . 'rest/bug' => {'X-Bugzilla-API-Key' => $api_key} => json => $secret_bug)
+  ->status_is(200)->json_has('/id');
+
+my $bug_id_5 = $t->tx->res->json->{id};
+
+# The mapped author is in editbugs but not in Master.
+$t->get_ok($url
+    . "rest/bug/$bug_id_5" => {
+    'X-Bugzilla-API-Key' => $config->{editbugs_user_api_key}
+    })->status_is(401);
+
+$payload = {
+  action       => 'opened',
+  pull_request => {
+    html_url => 'https://github.com/mozilla-bteam/bmo/pull/5',
+    title    => "Bug $bug_id_5 - Test GitHub PR Auto Assign Visibility",
+    number   => 5,
+    user     => {login => 'bmo-sync-editbugs'},
+  },
+  repository => {full_name => 'foo/bar'}
+};
+
+$t->post_ok(
+  $url
+    . 'rest/github/pull_request' => {
+    'X-Hub-Signature-256' => generate_payload_signature($secret, $payload),
+    'X-GitHub-Event'      => 'pull_request'
+    } => json => $payload
+)->status_is(200)->json_is('/error' => 1);
+
+$t->get_ok($url . "rest/bug/$bug_id_5" => {'X-Bugzilla-API-Key' => $api_key})
+  ->status_is(200)
+  ->json_is('/bugs/0/assigned_to' => 'nobody@mozilla.org')
+  ->json_like('/bugs/0/status' => qr/^(?:NEW|UNCONFIRMED|CONFIRMED)$/);
 
 done_testing();

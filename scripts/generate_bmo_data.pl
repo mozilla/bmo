@@ -638,6 +638,7 @@ my %set_params = (
     . '&long_desc_type=substring',
   defaultseverity      => 'normal',
   edit_comments_group  => 'editbugs',
+  github_pr_auto_assign_enabled => 1,
   github_pr_linking_enabled   => 1,
   github_push_comment_enabled => 1,
   github_pr_status_enabled    => 1,
