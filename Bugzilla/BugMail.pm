@@ -871,13 +871,7 @@ sub _generate_bugmail {
   # For tracking/diagnostic purposes, add our hostname
   $email->header_set('X-Generated-By' => hostname());
 
-  if (scalar(@parts) == 1) {
-    $email->content_type_set($parts[0]->content_type);
-  }
-  else {
-    $email->content_type_set('multipart/alternative');
-  }
-  $email->parts_set(\@parts);
+  set_email_parts($email, \@parts);
 
   # BMO: allow modification of the email given the enqueued variables
   Bugzilla::Hook::process('bugmail_generate', {vars => $vars, email => $email});

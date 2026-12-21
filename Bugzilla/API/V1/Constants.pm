@@ -62,6 +62,7 @@ use constant WS_ERROR_CODE => {
   illegal_date          => 56,
   illegal_date_pronoun  => 57,
   request_too_large     => 58,
+  date_range_too_large  => 59,
 
   # Bug errors usually occupy the 100-200 range.
   improper_bug_id_field_value => 100,
@@ -190,6 +191,8 @@ use constant WS_ERROR_CODE => {
   invalid_user_group          => 504,
   user_access_by_id_denied    => 505,
   user_access_by_match_denied => 505,
+  nickname_invalid            => 506,
+  nickname_taken              => 507,
 
   # Attachment errors are 600-700.
   file_too_large       => 600,

@@ -33,20 +33,20 @@ my $endpoint = $url . 'rest/needinfo/mentions';
 my $t = Test::Mojo->new();
 $t->ua->max_redirects(1);
 
-# Mentions are looked up by the nickname in the real name, so create a user
-# that has one.
+# Mentions are looked up by nickname, so create a user that has one.
 my $nick = 'mention' . lc random_string(8);
 $t->post_ok(
   $url
     . 'rest/user' => $admin => json => {
     email     => "$nick\@webservice.test",
-    full_name => "Mention Target [:$nick]",
+    full_name => 'Mention Target',
+    nickname  => $nick,
     password  => 'UiX1Shuuchid',
     }
 )->status_is(201);
 
 my $expected
-  = [{nick => $nick, name => "Mention Target [:$nick]", needinfo => 1}];
+  = [{nick => $nick, name => 'Mention Target', needinfo => 1}];
 
 # A comment on an existing bug.
 $t->post_ok($endpoint => $admin => json =>
@@ -81,7 +81,7 @@ $t->post_ok($endpoint => $admin => json =>
   ->status_is(200)
   ->json_is('/mentions' => [], 'nobody is notified on a bug they cannot see')
   ->json_is(
-  '/no_access' => [{nick => $nick, name => "Mention Target [:$nick]"}],
+  '/no_access' => [{nick => $nick, name => 'Mention Target'}],
   '... and they are listed as no_access'
   );
 

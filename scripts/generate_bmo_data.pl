@@ -50,7 +50,6 @@ my %user_prefs = (
   display_quips          => 'off',
   email_format           => 'text_only',
   headers_in_body        => 'off',
-  inline_history         => 'on',
   lang                   => 'en',
   orange_factor          => 'off',
   per_bug_queries        => 'off',

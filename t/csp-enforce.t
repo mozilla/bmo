@@ -62,7 +62,7 @@ sub header_name_for {
 }
 
 # A legacy CGI script that has not been cleaned up stays report-only.
-is(header_name_for(cgi => 1, action => 'quips_cgi'),
+is(header_name_for(cgi => 1, action => 'unlisted_example_cgi'),
   REPORT_ONLY, 'un-allowlisted CGI script is report-only');
 
 # Native Mojo routes have always enforced and must continue to.
@@ -74,8 +74,8 @@ is(header_name_for(), ENFORCE, 'native Mojo route enforces');
 # helper calls the copy imported into Glue's symbol table.
 {
   my $mock = mock 'Bugzilla::App::Plugin::Glue' =>
-    (override => [CSP_ENFORCE_CGI => sub { {quips_cgi => 1} }]);
-  is(header_name_for(cgi => 1, action => 'quips_cgi'),
+    (override => [CSP_ENFORCE_CGI => sub { {mocked_example_cgi => 1} }]);
+  is(header_name_for(cgi => 1, action => 'mocked_example_cgi'),
     ENFORCE, 'allowlisted CGI script enforces');
 }
 
@@ -117,6 +117,46 @@ foreach my $action (qw(
   is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
 }
 
+# Bug 2097382: read-only bug views and reports, verified clean and allowlisted.
+foreach my $action (qw(
+  describecomponents_cgi
+  describekeywords_cgi
+  duplicates_cgi
+  post_bug_cgi
+  reports_cgi
+  show_activity_cgi
+  showdependencygraph_cgi
+  showdependencytree_cgi
+  summarize_time_cgi
+))
+{
+  is(header_name_for(cgi => 1, action => $action), ENFORCE, "$action enforces");
+}
+
+# Bug 2097394: editworkflow.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'editworkflow_cgi'),
+  ENFORCE, 'editworkflow.cgi enforces');
+
+# Bug 2097395: quips.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'quips_cgi'),
+  ENFORCE, 'quips.cgi enforces');
+
+# Bug 2097396: createaccount.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'createaccount_cgi'),
+  ENFORCE, 'createaccount.cgi enforces');
+
+# Bug 2097397: editusers.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'editusers_cgi'),
+  ENFORCE, 'editusers.cgi enforces');
+
+# Bug 2097398: request.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'request_cgi'),
+  ENFORCE, 'request.cgi enforces');
+
+# Bug 2097389: colchange.cgi, verified clean and allowlisted.
+is(header_name_for(cgi => 1, action => 'colchange_cgi'),
+  ENFORCE, 'colchange.cgi enforces');
+
 # show_bug.cgi is not in the allowlist, so every format except modal (which
 # passes report_only => 0 explicitly) must stay report-only. format=multiple
 # renders bug/show-multiple.html.tmpl, which still carries inline event
@@ -141,7 +181,7 @@ is(
     app => $t->app,
     tx  => Mojo::Transaction::HTTP->new
   );
-  $c->stash(action => 'quips_cgi');
+  $c->stash(action => 'unlisted_example_cgi');
   like(
     $c->content_security_policy->value,
     qr{report-uri /csp_report},

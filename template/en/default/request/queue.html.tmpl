@@ -26,7 +26,6 @@
 [% PROCESS global/header.html.tmpl
   title="Request Queue"
   generate_api_token = 1
-  onload="var f = document.request_form; selectProduct(f.product, f.component, null, null, 'Any');"
   javascript_urls=["js/productform.js", "js/field.js"]
   style_urls = ['skins/standard/buglist.css']
 %]
@@ -81,7 +80,7 @@ to some group are shown by default.
       </td>
       <th>Product:</th>
       <td>
-        <select name="product" onchange="selectProduct(this, this.form.component, null, null, 'Any');">
+        <select name="product">
           <option value="">Any</option>
           [% IF Param('useclassification') %]
             [% FOREACH cls = user.get_selectable_classifications %]
@@ -174,6 +173,17 @@ to some group are shown by default.
   <p>(* The logical conjunction/disjunction between the requester
           and the requestee)</p>
 </form>
+
+<script [% script_nonce FILTER none %]>
+  (function () {
+    var f = document.request_form;
+    function updateComponents() {
+      selectProduct(f.product, f.component, null, null, 'Any');
+    }
+    f.product.addEventListener('change', updateComponents);
+    updateComponents();
+  })();
+</script>
 
 [% column_headers = {
       "type"       => "Flag" ,

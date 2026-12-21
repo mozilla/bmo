@@ -14,12 +14,15 @@
 var Bugzilla = Bugzilla || {}; // eslint-disable-line no-var
 
 /**
- * GitHub-style `@nickname` autocompletion in comment text areas. Typing `@` and a couple of
- * characters lists accounts with a matching nickname. Picking one inserts `@nickname `.
+ * GitHub-style `@mention` autocompletion in comment text areas. Typing `@` and a few characters
+ * lists accounts with a matching nickname, login or real name, like other user fields. Picking one
+ * inserts the token that mentions them: their nickname, or for an account without one the local
+ * part of their login (see `_mention_tokens` in extensions/Needinfo/Extension.pm, which returns it
+ * as `mention` from `/rest/user/suggest`).
  *
- * Mentions are resolved by nickname only (see `_extract_mentions` and `_users_for_mentions` in
- * extensions/Needinfo/Extension.pm), so only accounts with a nickname set are suggested. That is
- * what `/rest/user/suggest` returns for a `@`-prefixed `match`, so no dedicated endpoint is needed.
+ * A login token doesn't identify an account on its own, so the picked login is also kept in a
+ * hidden `mention_logins` field of the comment's form. The server only uses it while the token is
+ * still in the comment text (see `_users_for_logins`).
  *
  * The extension's `global/header-start` hook only loads this script on pages where a mention takes
  * effect when saved. It doesn't touch the text editor itself: listeners are delegated from the
@@ -30,7 +33,7 @@ var Bugzilla = Bugzilla || {}; // eslint-disable-line no-var
 Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   /**
    * Minimum number of characters after `@` before searching. `/rest/user/suggest` ignores matches
-   * shorter than 3 characters, the `@` included.
+   * shorter than 3 characters, so shorter ones are sent `@`-prefixed, which searches nicknames only.
    */
   static MIN_CHARS = 2;
 
@@ -40,15 +43,22 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   /** Maximum number of suggestions shown. */
   static MAX_RESULTS = 8;
 
-  /**
-   * The `@nickname` being typed right before the caret. Mirrors `_extract_mentions`: the `@` must
-   * not follow a word character, `@`, `.`, `/` or `-`, so email addresses and paths don't trigger
-   * it, and the nickname uses the same character set.
-   */
-  static TRIGGER = /(?<![\p{Alphabetic}\p{M}\p{Nd}\p{Pc}@./-])@([\p{Alphabetic}\p{Nd}|._-]*)$/u;
+  /** A character of a mention query: one of the token's, or `+`, which logins can contain. */
+  static QUERY_CHAR = String.raw`[\p{Alphabetic}\p{Nd}|._+-]`;
 
-  /** A nickname that `_extract_mentions` would parse back unchanged (it strips trailing `.|`). */
-  static VALID_NICK = /^[\p{Alphabetic}\p{Nd}|._-]*[\p{Alphabetic}\p{Nd}_-]$/u;
+  /**
+   * The `@mention` being typed right before the caret. Mirrors `_extract_mentions`: the `@` must
+   * not follow a word character, `@`, `.`, `/` or `-`, so email addresses and paths don't trigger
+   * it. The query is made of `QUERY_CHAR`s with at most one inner `@`, so a login can be typed to
+   * narrow the search. Picking a suggestion still inserts a token.
+   */
+  static TRIGGER = new RegExp(
+    String.raw`(?<![\p{Alphabetic}\p{M}\p{Nd}\p{Pc}@./-])@((?:${this.QUERY_CHAR}+@)?${this.QUERY_CHAR}*)$`,
+    'u',
+  );
+
+  /** Text after the caret that continues the query, meaning the caret is in the middle of it. */
+  static QUERY_CONTINUES = new RegExp(String.raw`^(?:${this.QUERY_CHAR}|@)`, 'u');
 
   /**
    * A fenced code block, mirroring the one `_extract_mentions` removes: it closes on a line
@@ -63,11 +73,11 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   constructor() {
     /** @type {HTMLTextAreaElement | null} The `<textarea>` the list is shown for. */
     this.$textarea = null;
-    /** @type {number} Position of the `@` of the nickname being completed. */
+    /** @type {number} Position of the `@` of the mention being completed. */
     this.start = -1;
     /** @type {{ start: number, $textarea: HTMLTextAreaElement } | null} Mention Escape closed. */
     this.dismissed = null;
-    /** @type {{ nick: string, real_name: string, gravatar?: string }[]} */
+    /** @type {{ name: string, mention: string, real_name: string, gravatar?: string }[]} */
     this.suggestions = [];
     /** @type {number} Index of the highlighted suggestion. */
     this.index = -1;
@@ -75,10 +85,15 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     this.timer = 0;
     /** @type {number} Incremented to discard responses to outdated requests. */
     this.requestId = 0;
-    /** @type {Map<string, Promise<any[]>>} Suggestions by lowercased query. */
+    /**
+     * @type {Map<string, Promise<any[]>>} Suggestions by query, case kept: `/rest/user/suggest`
+     * only matches real names for a query starting with a capital letter.
+     */
     this.cache = new Map();
     /** @type {HTMLUListElement | null} Created on first use, as `<body>` may not exist yet. */
     this.$list = null;
+    /** @type {WeakMap<HTMLFormElement, Map<string, string>>} Picked logins by lowercased token. */
+    this.pickedLogins = new WeakMap();
 
     document.addEventListener('input', (event) => {
       if (!(/** @type {InputEvent} */ (event).isComposing) && this.isTarget(event.target)) {
@@ -111,6 +126,26 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     });
 
     window.addEventListener('resize', () => this.close());
+
+    // Keep the picked logins with BugModal's saved comment draft, see `saveBugComment`
+    document.addEventListener('BugModal:DraftSaving', (event) => {
+      const { form } = /** @type {HTMLTextAreaElement} */ (event.target);
+      const logins = form && this.pickedLogins.get(form);
+
+      if (logins?.size) {
+        /** @type {CustomEvent} */ (event).detail.extras.mentionLogins = [...logins];
+      }
+    });
+
+    document.addEventListener('BugModal:DraftRestored', (event) => {
+      const { mentionLogins } = /** @type {CustomEvent} */ (event).detail.extras;
+
+      if (Array.isArray(mentionLogins)) {
+        mentionLogins.forEach(([mention, name]) =>
+          this.rememberLogin(/** @type {HTMLTextAreaElement} */ (event.target), { name, mention }),
+        );
+      }
+    });
   }
 
   /**
@@ -131,9 +166,9 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   }
 
   /**
-   * Find the `@nickname` being typed at the caret.
+   * Find the `@mention` being typed at the caret.
    * @param {HTMLTextAreaElement} $textarea Comment `<textarea>`.
-   * @returns {{ query: string, start: number } | null} The partial nickname and the position of its
+   * @returns {{ query: string, start: number } | null} The partial mention and the position of its
    * `@`, or `null` if the caret isn't at the end of a mention.
    */
   findMention($textarea) {
@@ -146,7 +181,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     const match = value.slice(0, selectionStart).match(MentionAutocomplete.TRIGGER);
 
     // Don't complete in the middle of a word
-    if (!match || /^[\p{Alphabetic}\p{Nd}|._-]/u.test(value.slice(selectionStart))) {
+    if (!match || MentionAutocomplete.QUERY_CONTINUES.test(value.slice(selectionStart))) {
       return null;
     }
 
@@ -237,8 +272,11 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     // only those still matching what's typed, so the list doesn't flicker on every keystroke
     if (this.isOpen && this.$textarea === $textarea && this.start === start) {
       const prefix = query.toLowerCase();
-      const matching = this.suggestions.filter(({ nick }) =>
-        nick.toLowerCase().startsWith(prefix),
+      // Like `/rest/user/suggest`: the mention token, the login or a word of the real name
+      const matching = this.suggestions.filter(({ mention, name, real_name }) =>
+        [mention, name, ...(real_name ?? '').split(/\s+/)].some((text) =>
+          text.toLowerCase().startsWith(prefix),
+        ),
       );
 
       if (matching.length) {
@@ -274,48 +312,35 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   }
 
   /**
-   * Fetch the accounts whose nickname starts with the given text.
-   * @param {string} query Partial nickname.
-   * @returns {Promise<{ nick: string, real_name: string, gravatar?: string }[]>} Accounts.
+   * Fetch the accounts whose nickname, login or real name starts with the given text.
+   * @param {string} query Partial mention.
+   * @returns {Promise<{ name: string, mention: string, real_name: string, gravatar?: string }[]>}
+   * Accounts.
    */
   fetch(query) {
-    const key = query.toLowerCase();
-
-    if (!this.cache.has(key)) {
+    if (!this.cache.has(query)) {
       // Set by the `global/header-start` hook. Accounts that can't see the bug are left out, as
       // `_mentioned_users` drops them on save
       const bugId = BUGZILLA.mention_autocomplete?.bug_id;
       const request = Bugzilla.API.get('user/suggest', {
-        match: `@${query}`,
+        match: query.length < 3 ? `@${query}` : query,
         ...(bugId ? { bug_id: bugId } : {}),
-        include_fields: 'name,real_name,nick,gravatar',
+        include_fields: 'name,real_name,mention,gravatar',
       })
-        .then(({ users }) => {
-          // An account can't mention itself, and a nickname shared by more than one account is
-          // ambiguous and isn't resolved at all (see `_users_for_mentions`)
-          const counts = new Map();
-
-          users.forEach(({ nick }) => {
-            counts.set(nick.toLowerCase(), (counts.get(nick.toLowerCase()) ?? 0) + 1);
-          });
-
-          return users.filter(
-            ({ name, nick }) =>
-              name !== BUGZILLA.user.login &&
-              counts.get(nick.toLowerCase()) === 1 &&
-              MentionAutocomplete.VALID_NICK.test(nick),
-          );
-        })
+        // An account can't mention itself, and `mention` is null for one that can't be mentioned
+        .then(({ users }) =>
+          users.filter(({ name, mention }) => mention && name !== BUGZILLA.user.login),
+        )
         .catch(() => {
-          this.cache.delete(key);
+          this.cache.delete(query);
 
           return [];
         });
 
-      this.cache.set(key, request);
+      this.cache.set(query, request);
     }
 
-    return /** @type {Promise<any[]>} */ (this.cache.get(key));
+    return /** @type {Promise<any[]>} */ (this.cache.get(query));
   }
 
   /**
@@ -349,7 +374,8 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
 
   /**
    * Show the given suggestions below the caret.
-   * @param {{ nick: string, real_name: string, gravatar?: string }[]} users Accounts.
+   * @param {{ name: string, mention: string, real_name: string, gravatar?: string }[]} users
+   * Accounts.
    */
   show(users) {
     if (!users.length || !this.$textarea) {
@@ -361,7 +387,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
     this.$list ??= this.createList();
     this.suggestions = users.slice(0, MentionAutocomplete.MAX_RESULTS);
     this.$list.innerHTML = this.suggestions
-      .map(({ nick, real_name, gravatar }, index) => {
+      .map(({ name, mention, real_name, gravatar }, index) => {
         const image = gravatar
           ? `<img itemprop="image" alt="" src="${gravatar.htmlEncode()}">`
           : '';
@@ -370,8 +396,10 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
           `<li id="mention-autocomplete-${index}" class="autocomplete-suggestion" role="option" ` +
           `aria-selected="false" data-index="${index}">` +
           `<div itemscope itemtype="http://schema.org/Person">${image} ` +
-          `<span itemprop="name">${(real_name || nick).htmlEncode()}</span> ` +
-          `<span class="minor" itemprop="alternateName">@${nick.htmlEncode()}</span></div></li>`
+          `<span itemprop="name">${(real_name || mention).htmlEncode()}</span> ` +
+          `<span class="minor" itemprop="alternateName">@${mention.htmlEncode()}</span> ` +
+          // Accounts without a nickname can share a name and token, but not a login
+          `<span class="minor" itemprop="email">${name.htmlEncode()}</span></div></li>`
         );
       })
       .join('');
@@ -386,7 +414,7 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   }
 
   /**
-   * Place the list below the `@` of the nickname being completed.
+   * Place the list below the `@` of the mention being completed.
    */
   position() {
     const $textarea = /** @type {HTMLTextAreaElement} */ (this.$textarea);
@@ -491,7 +519,8 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
   }
 
   /**
-   * Replace the nickname being typed with the selected one, followed by a space.
+   * Replace the mention being typed with the selected account's token, followed by a space, and
+   * remember the account's login for the server.
    * @param {number} index Index of the suggestion.
    */
   select(index) {
@@ -507,9 +536,11 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
 
     const end = $textarea.selectionStart;
     const spaceFollows = /^\s/.test($textarea.value.slice(end));
-    const text = spaceFollows ? `@${user.nick}` : `@${user.nick} `;
+    const text = spaceFollows ? `@${user.mention}` : `@${user.mention} `;
 
     this.close();
+    // Before inserting the text, whose `input` event schedules the editor's live mention warning
+    this.rememberLogin($textarea, user);
     $textarea.focus();
     $textarea.setSelectionRange(this.start, end);
 
@@ -526,9 +557,41 @@ Bugzilla.MentionAutocomplete = class MentionAutocomplete {
       $textarea.setSelectionRange(caret, caret);
     }
 
-    // Inserting the text fired `input` with the caret still after the nickname, which scheduled
+    // Inserting the text fired `input` with the caret still after the mention, which scheduled
     // another search
     this.close();
+  }
+
+  /**
+   * Keep the picked account's login in the hidden `mention_logins` field of the comment's form,
+   * creating it if needed. A later pick with the same token replaces the earlier one.
+   * @param {HTMLTextAreaElement} $textarea Comment `<textarea>`.
+   * @param {{ name: string, mention: string }} user Picked account.
+   */
+  rememberLogin($textarea, { name, mention }) {
+    const { form } = $textarea;
+
+    if (!form) {
+      return;
+    }
+
+    let logins = this.pickedLogins.get(form);
+    let $field = /** @type {HTMLInputElement | null} */ (form.elements.namedItem('mention_logins'));
+
+    if (!logins) {
+      logins = new Map();
+      this.pickedLogins.set(form, logins);
+    }
+
+    if (!$field) {
+      $field = document.createElement('input');
+      $field.type = 'hidden';
+      $field.name = 'mention_logins';
+      form.appendChild($field);
+    }
+
+    logins.set(mention.toLowerCase(), name);
+    $field.value = [...logins.values()].join(' ');
   }
 
   /**

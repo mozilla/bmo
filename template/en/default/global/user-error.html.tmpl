@@ -510,6 +510,10 @@
     The custom field '[% name FILTER html %]' cannot be deleted because
     at least one [% terms.bug %] has a non empty value for this field.
 
+  [% ELSIF error == "date_range_too_large" %]
+    [% title = "Date Range Too Large" %]
+    The date range must not be longer than [% max_days FILTER html %] days.
+
   [% ELSIF error == "db_search_timeout" %]
     [% title = "Request Timed Out" %]
     Sorry, it's taking too long to get the information you asked for. Please
@@ -1415,6 +1419,18 @@
   [% ELSIF error == "multiple_alias_not_allowed" %]
     You cannot set aliases when modifying multiple [% terms.bugs %]
     at once.
+
+  [% ELSIF error == "nickname_invalid" %]
+    [% title = "Invalid Nickname" %]
+    The nickname <em>[% nickname FILTER html %]</em> is not valid.
+    A nickname may use only letters, numbers, <code>.</code>, <code>_</code>,
+    <code>-</code> and <code>|</code>, must not end in <code>.</code>
+    or <code>|</code>, and must be at most 255 characters long.
+
+  [% ELSIF error == "nickname_taken" %]
+    [% title = "Nickname Already In Use" %]
+    The nickname <em>[% nickname FILTER html %]</em> is already used by
+    another account. Please choose a different one.
 
   [% ELSIF error == "need_quip" %]
     [% title = "Quip Required" %]

@@ -6,8 +6,9 @@
   # defined by the Mozilla Public License, v. 2.0.
   #%]
 
-[% IF ih_activity_max %]
-<p>
-  <i>This [% terms.bug %] contains too many changes to be displayed inline.</i>
-</p>
-[% END %]
+[%# Help text shown next to every nickname field. %]
+
+A short, unique name such as <code>jsmith</code>. It is shown in place of your
+email address in some places, and others can mention you in comments with
+<code>@nickname</code>. Letters, numbers, <code>.</code>, <code>_</code>,
+<code>-</code> and <code>|</code> only.

@@ -28,7 +28,12 @@ use Digest::HMAC_SHA1 qw(hmac_sha1_hex);
 use Try::Tiny;
 
 use constant MAPPED_FIELDS =>
-  {email => 'login', full_name => 'name', login_denied_text => 'disabledtext',};
+  {
+  email             => 'login',
+  full_name         => 'name',
+  nickname          => 'nick',
+  login_denied_text => 'disabledtext',
+  };
 
 use constant MAPPED_RETURNS => {
   login_name   => 'email',
@@ -115,6 +120,7 @@ sub create {
   my $new_user = Bugzilla::User->create({
     login_name    => $email,
     realname      => trim($params->{full_name}),
+    nickname      => trim($params->{nickname}),
     cryptpassword => trim($params->{password}) || '*',
   });
 

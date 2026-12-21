@@ -40,7 +40,7 @@
 %]
 
 <script [% script_nonce FILTER none %]>
-function onSubmit() {
+function validateCreateAccountForm() {
   var email = document.getElementById('login').value;
   var agreed = document.getElementById('etiquette').checked;
   if (email == '') {
@@ -71,6 +71,14 @@ function onSubmit() {
   }
   return true;
 }
+window.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('create-account-email-form');
+  form.addEventListener('submit', (event) => {
+    if (!validateCreateAccountForm()) {
+      event.preventDefault();
+    }
+  });
+});
 </script>
 
 <div id="create-account">
@@ -133,7 +141,7 @@ function onSubmit() {
 
   <h2 class="column-header">Create an account</h2>
 
-  <form method="post" action="[% basepath FILTER none %]createaccount.cgi" onsubmit="return onSubmit()">
+  <form id="create-account-email-form" method="post" action="[% basepath FILTER none %]createaccount.cgi">
     <table id="create-account-form">
     <tr>
     <td class="label">Email Address:</td>

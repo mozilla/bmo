@@ -930,6 +930,35 @@ sub CSP_ENFORCE_CGI {
     editversions_cgi        => 1,
     sanitycheck_cgi         => 1,
     view_job_queue_cgi      => 1,
+
+    # Bug 2097382: read-only bug views and reports
+    describecomponents_cgi  => 1,
+    describekeywords_cgi    => 1,
+    duplicates_cgi          => 1,
+    post_bug_cgi            => 1,
+    reports_cgi             => 1,
+    show_activity_cgi       => 1,
+    showdependencygraph_cgi => 1,
+    showdependencytree_cgi  => 1,
+    summarize_time_cgi      => 1,
+
+    # Bug 2097394: editworkflow.cgi
+    editworkflow_cgi => 1,
+
+    # Bug 2097395: quips.cgi
+    quips_cgi => 1,
+
+    # Bug 2097396: createaccount.cgi
+    createaccount_cgi => 1,
+
+    # Bug 2097397: editusers.cgi
+    editusers_cgi => 1,
+
+    # Bug 2097398: request.cgi
+    request_cgi => 1,
+
+    # Bug 2097389: colchange.cgi
+    colchange_cgi => 1,
   };
 }
 
