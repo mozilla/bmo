@@ -89,7 +89,9 @@ here. Sticky keys may only be used from the last IP that used the API key, and c
         [% ELSIF api_key.scopes.grep('^\*$').size %]
           Full access
         [% ELSIF api_key.scopes.size %]
-          [% api_key.scopes.join(', ') FILTER html %]
+          <div class="apikey-scope-names">
+            [% api_key.scopes.join(', ') FILTER html %]
+          </div>
         [% ELSE %]
           <i>none</i>
         [% END %]
@@ -163,7 +165,7 @@ generated for you.</p>
         id="new_scope_[% scope.name FILTER html %]">
       <label for="new_scope_[% scope.name FILTER html %]">
         <code>[% scope.name FILTER html %]</code>:
-        [% scope.description FILTER html %]</label>
+        [%+ scope.description FILTER html %]</label>
     </li>
   [% END %]
 </ul>
