@@ -94,7 +94,10 @@ POST /rest/github/pull_request
   "pull_request": {
     "html_url": "https://github.com/mozilla-bteam/bmo/pull/1943",
     "number": 1943,
-    "title": "Bug 1234567 - Some really bad bug which should be fixed"
+    "title": "Bug 1234567 - Some really bad bug which should be fixed",
+    "user": {
+      "login": "octocat"
+    }
   }
 }
 ```
@@ -110,6 +113,35 @@ marked in **bold**.
 | **pull_request.html_url** | string | A fully qualified link to the pull request. |
 | **pull_request.number** | int | The pull request ID unique to the repository. |
 | **pull_request.title** | string | The full title of the current pull request containing the bug report ID. |
+| pull_request.user.login | string | GitHub login of the pull request author, used for auto-assignment (see below). |
+
+**Auto-assignment**
+
+If the `github_pr_auto_assign_enabled` parameter is on and the bug is
+currently unassigned, the bug is assigned to the Bugzilla account belonging to
+`pull_request.user.login`. A bug that already has an assignee is never
+changed, and neither is one the prospective assignee is not allowed to see.
+
+A bug left in an unowned status is moved out of it at the same time. That
+covers `UNCONFIRMED`, `NEW`, `CONFIRMED` and `REOPENED`, and the bug is moved
+to `ASSIGNED` or, on installations that use the newer status names,
+`IN_PROGRESS` -- whichever the product's workflow actually allows. If the
+workflow allows neither, or requires a comment or a target milestone for the
+transition, the bug keeps its status and only the assignee changes.
+
+Assigning a bug this way sends bugmail, so the new assignee is told about it.
+Attaching a pull request on its own remains silent.
+
+The GitHub to Bugzilla account mapping lives in the `github_user_map` table,
+which is refreshed nightly from an SRE-managed BigQuery dataset by
+`extensions/BMO/bin/sync_github_users.pl`. Bugzilla never contacts BigQuery
+while handling a webhook. Authors with no mapping are simply left alone, so
+this is a best-effort convenience rather than a guarantee. The table also
+records each person's manager, which auto-assignment does not use.
+
+Note that the author is read from the webhook payload, not from the account
+whose API key signed the request: the webhook is delivered by a shared bot
+account that is the same for every repository.
 
 **Response**
 
