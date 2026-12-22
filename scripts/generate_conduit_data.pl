@@ -48,7 +48,8 @@ if (!Bugzilla::User->new({name => $conduit_login})) {
     Bugzilla::User::APIKey->create_special({
       user_id     => $new_user->id,
       description => 'API key for Conduit Developer',
-      api_key     => $conduit_api_key
+      api_key     => $conduit_api_key,
+      scopes      => ['*'],
     });
   }
 }
@@ -73,7 +74,8 @@ if (!Bugzilla::User->new({name => $conduit_reviewer_login})) {
     Bugzilla::User::APIKey->create_special({
       user_id     => $new_user->id,
       description => 'API key for Conduit Reviewer',
-      api_key     => $conduit_reviewer_api_key
+      api_key     => $conduit_reviewer_api_key,
+      scopes      => ['*'],
     });
   }
 }
@@ -100,7 +102,8 @@ if (!Bugzilla::User->new({name => $phab_login})) {
     Bugzilla::User::APIKey->create_special({
       user_id     => $new_user->id,
       description => 'API key for Phabricator Automation',
-      api_key     => $phab_api_key
+      api_key     => $phab_api_key,
+      scopes      => ['*'],
     });
   }
 }

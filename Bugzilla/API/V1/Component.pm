@@ -22,19 +22,25 @@ sub setup_routes {
   my $comp_routes = $r->under(
     '/component' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
   # /*product allows product names containing a /
-  $comp_routes->post('/*product')->to('V1::Component#create');
-  $comp_routes->post('/')->to('V1::Component#create');
+  $comp_routes->post('/*product')
+    ->to('V1::Component#create', api_key_scope => 'component.write');
+  $comp_routes->post('/')
+    ->to('V1::Component#create', api_key_scope => 'component.write');
 
   # /*component allows component names containing a /
   # Unfortunately when specifying a product and component together,
   # the product name cannot contain a / so you have to instead use
   # named parameters as described below.
-  $comp_routes->put('/:product/*component')->to('V1::Component#update');
-  $comp_routes->get('/:product/*component')->to('V1::Component#get');
+  $comp_routes->put('/:product/*component')
+    ->to('V1::Component#update', api_key_scope => 'component.write');
+  $comp_routes->get('/:product/*component')
+    ->to('V1::Component#get', api_key_scope => 'component.read');
   # Allow fallback route for use if product name contains a /
   # Must use named parameters such as ?product=Firefox&component=General
-  $comp_routes->put('/')->to('V1::Component#update');
-  $comp_routes->get('/')->to('V1::Component#get');
+  $comp_routes->put('/')
+    ->to('V1::Component#update', api_key_scope => 'component.write');
+  $comp_routes->get('/')
+    ->to('V1::Component#get', api_key_scope => 'component.read');
 }
 
 sub create {

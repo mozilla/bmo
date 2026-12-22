@@ -39,10 +39,21 @@ sub setup_routes {
     ['/bug/comment/tags/#query'      => {get  => 'search_comment_tags'}],
     ['/bug/comment/render'           => {post => 'render_comment'}],
   );
+  my %scope = (
+    comments                 => 'comment.read',
+    get_comment_reactions    => 'comment.read',
+    search_comment_tags      => 'comment.read',
+    render_comment           => 'comment.read',
+    add_comment              => 'comment.write',
+    update_comment_reactions => 'comment.write',
+    update_comment_tags      => 'comment.write',
+  );
   foreach my $route (@routes) {
     my ($path, $actions) = @$route;
     foreach my $method (sort keys %$actions) {
-      $routes->$method($path)->to("V1::BugComment#$actions->{$method}");
+      my $action = $actions->{$method};
+      $routes->$method($path)
+        ->to("V1::BugComment#$action", api_key_scope => $scope{$action});
     }
     $routes->options($path)
       ->to('V1::BugComment#options',

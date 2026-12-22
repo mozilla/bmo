@@ -32,13 +32,16 @@ sub setup_routes {
 
   # Backwards compat with /api/user/profile which Phabricator requires
   $r->under('/api' => \&_prepare_rest_request)
-    ->get('/user/profile')->to('V1::User#user_profile');
+    ->get('/user/profile')
+    ->to('V1::User#user_profile', api_key_scope => 'user.read');
 
   # Other backwards compat routes
   $r->under('/latest' => \&_prepare_rest_request)
-    ->get('/configuration')->to('V1::Configuration#configuration');
+    ->get('/configuration')
+    ->to('V1::Configuration#configuration', api_key_scope => 'product.read');
   $r->under('/bzapi' => \&_prepare_rest_request)
-    ->get('/configuration')->to('V1::Configuration#configuration');
+    ->get('/configuration')
+    ->to('V1::Configuration#configuration', api_key_scope => 'product.read');
 
   # Set the usage mode for all routes under /rest
   my $rest_routes = $r->under('/rest' => \&_prepare_rest_request);

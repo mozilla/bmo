@@ -18,7 +18,7 @@ use Bugzilla::Logging;
 use Bugzilla::Product;
 use Bugzilla::User;
 use Bugzilla::Util qw(trim);
-use Bugzilla::API::V1::Util qw(render_options);
+use Bugzilla::API::V1::Util qw(render_options require_api_key_scope);
 
 use Bugzilla::Extension::PhabBugz::Constants;
 use Bugzilla::Extension::PhabBugz::Revision;
@@ -35,35 +35,49 @@ sub setup_routes {
   my ($class, $r) = @_;
 
   # Lando automation related endpoints
-  $r->get('/lando/uplift')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->get('/lando/uplift/:id')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->put('/lando/uplift')->to('PhabBugz::API::V1::PhabBugz#update_bugs');
+  $r->get('/lando/uplift')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->get('/lando/uplift/:id')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->put('/lando/uplift')
+    ->to('PhabBugz::API::V1::PhabBugz#update_bugs', api_key_scope => 'bug.write');
 
   # Pulsebot automation related endpoints
-  $r->get('/pulsebot/bug')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
-  $r->get('/pulsebot/bug/:id')->to('PhabBugz::API::V1::PhabBugz#get_bugs');
+  $r->get('/pulsebot/bug')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
+  $r->get('/pulsebot/bug/:id')
+    ->to('PhabBugz::API::V1::PhabBugz#get_bugs', api_key_scope => 'bug.read');
   $r->get('/pulsebot/bug/:id/comment')
-    ->to('PhabBugz::API::V1::PhabBugz#get_comments');
+    ->to('PhabBugz::API::V1::PhabBugz#get_comments',
+    api_key_scope => 'comment.read');
   $r->post('/pulsebot/bug/:id/comment')
-    ->to('PhabBugz::API::V1::PhabBugz#add_comment');
-  $r->put('/pulsebot/bug')->to('PhabBugz::API::V1::PhabBugz#update_bugs');
+    ->to('PhabBugz::API::V1::PhabBugz#add_comment',
+    api_key_scope => 'comment.write');
+  $r->put('/pulsebot/bug')
+    ->to('PhabBugz::API::V1::PhabBugz#update_bugs', api_key_scope => 'bug.write');
   $r->get('/pulsebot/product/milestones')
-    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones',
+    api_key_scope => 'product.read');
   $r->get('/pulsebot/product/#product/milestones')
-    ->to('PhabBugz::API::V1::PhabBugz#get_milestones');
+    ->to('PhabBugz::API::V1::PhabBugz#get_milestones',
+    api_key_scope => 'product.read');
 
   # Bug permission checks, for Phabricator
   $r->get('/phabbugz/check_bug/:bug_id/:user_id' =>
       [bug_id => qr/\d+/, user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#check_user_permission_for_bug');
+    ->to('PhabBugz::API::V1::PhabBugz#check_user_permission_for_bug',
+    api_key_scope => 'bug.read');
   $r->get('/phabbugz/check_enter_bug/#product/:user_id' => [user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#check_user_enter_bug_permission');
+    ->to('PhabBugz::API::V1::PhabBugz#check_user_enter_bug_permission',
+    api_key_scope => 'product.read');
 
   # Revisions and Phabricator accounts, for the bug page and user profiles
-  $r->get('/phabbugz/bug_revisions/:bug_id' => [bug_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#bug_revisions');
+  $r->get('/phabbugz/bug_revisions/:bug_id' => [bug_id => qr/\d+/])->to(
+    'PhabBugz::API::V1::PhabBugz#bug_revisions',
+    api_key_scope => 'attachment.read'
+  );
   $r->get('/phabbugz/user/:user_id' => [user_id => qr/\d+/])
-    ->to('PhabBugz::API::V1::PhabBugz#user');
+    ->to('PhabBugz::API::V1::PhabBugz#user', api_key_scope => 'user.read');
 
   $r->options('/phabbugz/check_bug/:bug_id/:user_id' =>
       [bug_id => qr/\d+/, user_id => qr/\d+/])
@@ -321,6 +335,10 @@ sub update_bugs {
     return $self->code_error('too_many_params',
       {allowed_params => \@allowed_fields});
   }
+
+  require_api_key_scope('comment.write')
+    if exists $allowed_params->{comment}
+    || exists $allowed_params->{comment_tags};
 
   # Update each bug
   foreach my $bug (@bugs) {

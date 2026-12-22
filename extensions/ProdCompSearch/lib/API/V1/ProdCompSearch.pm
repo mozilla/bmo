@@ -21,11 +21,14 @@ sub setup_routes {
   my ($class, $r) = @_;
 
   # An empty search gets the param_required error, not a 404.
-  $r->get('/prod_comp_search/find/*search')
-    ->to('ProdCompSearch::API::V1::ProdCompSearch#prod_comp_search',
-    search => '');
+  $r->get('/prod_comp_search/find/*search')->to(
+    'ProdCompSearch::API::V1::ProdCompSearch#prod_comp_search',
+    search        => '',
+    api_key_scope => 'component.read'
+  );
   $r->get('/prod_comp_search/frequent')
-    ->to('ProdCompSearch::API::V1::ProdCompSearch#list_frequent_components');
+    ->to('ProdCompSearch::API::V1::ProdCompSearch#list_frequent_components',
+    api_key_scope => 'component.read');
   $r->options($_)->to(cb => \&render_options, allow => 'GET', search => '')
     foreach qw(/prod_comp_search/find/*search /prod_comp_search/frequent);
 }

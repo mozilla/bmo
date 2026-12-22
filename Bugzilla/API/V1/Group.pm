@@ -17,7 +17,8 @@ use Bugzilla::Error;
 use Bugzilla::Group;
 use Bugzilla::User;
 use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params
-  params_to_objects strip_request_params translate validate);
+  params_to_objects require_api_key_scope strip_request_params translate
+  validate);
 
 use constant MAPPED_RETURNS =>
   {userregexp => 'user_regexp', isactive => 'is_active'};
@@ -26,10 +27,10 @@ sub setup_routes {
   my ($class, $r) = @_;
   my $routes = $r->under(
     '/group' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
-  $routes->get('/')->to('V1::Group#get');
-  $routes->get('/#id')->to('V1::Group#get');
-  $routes->post('/')->to('V1::Group#create');
-  $routes->put('/#id')->to('V1::Group#update');
+  $routes->get('/')->to('V1::Group#get', api_key_scope => 'group.read');
+  $routes->get('/#id')->to('V1::Group#get', api_key_scope => 'group.read');
+  $routes->post('/')->to('V1::Group#create', api_key_scope => 'group.write');
+  $routes->put('/#id')->to('V1::Group#update', api_key_scope => 'group.write');
 
   $routes->options('/')->to('V1::Group#options', allow => 'GET, POST');
   $routes->options('/#id')->to('V1::Group#options', allow => 'GET, PUT');
@@ -157,6 +158,9 @@ sub get {
       : {%$params, names => [$id_or_name]};
   }
   (undef, $params) = validate($self, $params, qw(ids names type));
+
+  # The members are user accounts.
+  require_api_key_scope('user.read') if $params->{membership};
 
   my $can_see_groups = $user->in_group('can_see_groups');
   return $self->user_error('group_cannot_view')

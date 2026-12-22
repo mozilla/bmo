@@ -27,15 +27,21 @@ sub setup_routes {
     '/' => sub { Bugzilla->usage_mode(USAGE_MODE_MOJO_REST); });
 
   foreach my $type (qw(accessible enterable selectable)) {
-    $routes->get("/product_$type")
-      ->to('V1::Product#get_products_by_type', product_type => $type);
+    $routes->get("/product_$type")->to(
+      'V1::Product#get_products_by_type',
+      product_type  => $type,
+      api_key_scope => 'product.read'
+    );
     $routes->options("/product_$type")
       ->to('V1::Product#options', allow => 'GET');
   }
 
-  $routes->get('/product')->to('V1::Product#get');
-  $routes->post('/product')->to('V1::Product#create');
-  $routes->get('/product/#id_or_name')->to('V1::Product#get');
+  $routes->get('/product')
+    ->to('V1::Product#get', api_key_scope => 'product.read');
+  $routes->post('/product')
+    ->to('V1::Product#create', api_key_scope => 'product.write');
+  $routes->get('/product/#id_or_name')
+    ->to('V1::Product#get', api_key_scope => 'product.read');
 
   $routes->options('/product')->to('V1::Product#options', allow => 'GET, POST');
   $routes->options('/product/#id_or_name')

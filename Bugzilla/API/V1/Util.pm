@@ -32,6 +32,7 @@ use base qw(Exporter);
 # (type, updates_disabled, user_to_hash...) are called as
 # Bugzilla::API::V1::Util->method instead.
 our @EXPORT_OK = qw(
+  api_key_lacks_scope
   coerce_booleans
   datetime_format_inbound
   extract_flags
@@ -40,6 +41,7 @@ our @EXPORT_OK = qw(
   merge_request_params
   params_to_objects
   render_options
+  require_api_key_scope
   set_rest_cors_headers
   strip_request_params
   translate
@@ -57,6 +59,21 @@ use constant REQUEST_PARAMS => qw(
   Bugzilla_restrictlogin Bugzilla_token
   api_key login password restrictlogin token
 );
+
+# Login only checks the scope the route declares. These are for what an endpoint
+# reads or changes beyond it: the first to leave data out of a response, the
+# second to refuse a change.
+sub api_key_lacks_scope {
+  my ($scope) = @_;
+  my $api_key = Bugzilla->request_cache->{api_key};
+  return $api_key && !$api_key->has_scope($scope);
+}
+
+sub require_api_key_scope {
+  my ($scope) = @_;
+  ThrowUserError('api_key_insufficient_scope', {scopes => [$scope]})
+    if api_key_lacks_scope($scope);
+}
 
 sub set_rest_cors_headers {
   my ($headers, $allowed_headers) = @_;

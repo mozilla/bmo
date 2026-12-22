@@ -99,6 +99,31 @@ has not been revoked.
 You can set up an API key by using the [API Keys tab](../../../using/preferences.md#api-keys) in the
 Preferences pages.
 
+An API key can only be used on the endpoints its scopes give access to, such
+as `bug.read` or `comment.write`. Keys created before scopes existed have full
+access. Using a key on an endpoint its scopes don't cover fails with error
+code 308, which names the scope the endpoint needs.
+
+Getting or searching bugs with a key that lacks `comment.read` or
+`attachment.read` leaves out comments and the description, or attachments.
+Adding a comment while changing a bug or an attachment, or changing the privacy
+or tags of comments, needs `comment.write`. Setting the flags of a bug while
+changing an attachment needs `bug.write`. Listing the members of a group needs
+`user.read`. Getting products with `product.read` includes their components,
+without needing `component.read`.
+
+`bug.read` does allow searching bugs by the content of their comments and
+attachments. The results don't include that content, but someone with the key
+can work it out with repeated searches, including private comments if the user
+the key belongs to can see them. The history of a bug, which `bug.read` also
+covers, includes changes to the descriptions of its attachments and to the tags
+of its comments.
+
+If the user can edit other accounts, a key with `user.write` can change
+passwords and group membership, so protect it like a key with full access. If
+the user can create and change groups, a key with `group.write` can also change
+who is in a group, through its user regexp.
+
 Send only one authentication method with each request. BMO does not combine
 credentials or choose the strongest method when more than one is supplied.
 

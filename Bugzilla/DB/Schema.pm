@@ -1941,7 +1941,8 @@ use constant ABSTRACT_SCHEMA => {
       app_id         => {TYPE => 'varchar(64)'},
       sticky         => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
       webhook        => {TYPE => 'BOOLEAN', NOTNULL => 1, DEFAULT => 'FALSE'},
-      last_webhook_used => {TYPE => 'DATETIME'}
+      last_webhook_used => {TYPE => 'DATETIME'},
+      scopes => {TYPE => 'varchar(1024)', NOTNULL => 1, DEFAULT => q{'["*"]'}},
     ],
     INDEXES => [
       user_api_keys_api_key_idx      => {FIELDS => ['api_key'], TYPE => 'UNIQUE'},
