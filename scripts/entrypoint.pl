@@ -143,7 +143,9 @@ sub cmd_push_data {
 
 sub cmd_test_sanity {
   my @tests = @_;
-  run('prove', '-I/app', '-I/app/local/lib/perl5', '-qf', @tests);
+  # These tests share no database or server, so they can run in parallel.
+  # Four matches the CPUs of a GitHub Actions runner.
+  run('prove', '-j4', '-I/app', '-I/app/local/lib/perl5', '-qf', @tests);
 }
 
 sub cmd_test_webservices {
