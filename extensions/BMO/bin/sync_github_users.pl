@@ -21,6 +21,9 @@ request-time code (notably the GitHub pull request webhook in
 L<Bugzilla::API::V1::Github>) can resolve a pull request author to a Bugzilla
 user without ever calling BigQuery itself.
 
+Each person's manager is imported too: always by LDAP address, and linked to a
+Bugzilla account when the manager has one.
+
 =head1 SYNOPSIS
 
   perl extensions/BMO/bin/sync_github_users.pl [options]
@@ -58,10 +61,14 @@ use Mojo::Util qw(getopt);
 use constant GITHUB_USERNAME_COLUMN => 'github_username';
 use constant BUGZILLA_EMAIL_COLUMN  => 'bugzilla_email';
 
+# Both hold primary LDAP addresses: manager_email is the email of another row.
+use constant EMAIL_COLUMN         => 'email';
+use constant MANAGER_EMAIL_COLUMN => 'manager_email';
+
 # A lowercased GitHub login: ASCII letters, digits and hyphens, at most 39
 # characters. The underscore admits Enterprise Managed User logins, which end
-# in _shortcode.
-use constant GITHUB_LOGIN_RE => qr/^[a-z0-9_-]{1,39}\z/;
+# in _shortcode. Without /a, \w would also match accented letters.
+use constant GITHUB_LOGIN_RE => qr/^[\w-]{1,39}\z/a;
 
 # BigQuery caps a single page of results; we page through the rest.
 use constant MAX_RESULTS_PER_PAGE => 1000;
@@ -123,9 +130,10 @@ if (my $proxy = Bugzilla->params->{proxy_url}) {
 # The ORDER BY is not cosmetic: it makes both the paging below and the
 # duplicate resolution further down independent of however BigQuery happens to
 # return the rows this time.
-my $sql = sprintf 'SELECT %s, %s FROM `%s.%s.%s` ORDER BY %s, %s',
-  GITHUB_USERNAME_COLUMN, BUGZILLA_EMAIL_COLUMN, $table_project_id,
-  $dataset_id, $table_id, GITHUB_USERNAME_COLUMN, BUGZILLA_EMAIL_COLUMN;
+my $sql = sprintf 'SELECT %s, %s, %s, %s FROM `%s.%s.%s` ORDER BY %s, %s, %s',
+  GITHUB_USERNAME_COLUMN, BUGZILLA_EMAIL_COLUMN, EMAIL_COLUMN,
+  MANAGER_EMAIL_COLUMN,   $table_project_id, $dataset_id, $table_id,
+  GITHUB_USERNAME_COLUMN, BUGZILLA_EMAIL_COLUMN, EMAIL_COLUMN;
 
 logger("Querying BigQuery: $sql");
 
@@ -155,8 +163,8 @@ logger(
   $stats->{unchanged}
 );
 
-# Turn the rows from BigQuery into a hashref of GitHub username => Bugzilla user
-# id.
+# Turn the rows from BigQuery into the hashref that sync_mappings() expects,
+# keyed by GitHub username.
 #
 # A mapping is only useful if both ends resolve, so rows naming a Bugzilla
 # account we do not have are counted and skipped rather than treated as an
@@ -165,7 +173,16 @@ logger(
 sub build_mappings {
   my ($bq_rows) = @_;
 
+  # Managers need not have linked a GitHub account, so look at every row.
+  my %bugzilla_emails;
+  foreach my $row (@{$bq_rows}) {
+    my $email          = lc(trim($row->{+EMAIL_COLUMN}) // '');
+    my $bugzilla_email = trim($row->{+BUGZILLA_EMAIL_COLUMN}) // '';
+    $bugzilla_emails{$email} ||= $bugzilla_email if $email ne '';
+  }
+
   my %mappings;
+  my %manager_ids;
   my $unknown_users = 0;
   my $duplicates    = 0;
   my $invalid       = 0;
@@ -198,20 +215,33 @@ sub build_mappings {
       next;
     }
 
+    my $manager_email = lc(trim($row->{+MANAGER_EMAIL_COLUMN}) // '') || undef;
+    if ($manager_email && !exists $manager_ids{$manager_email}) {
+      $manager_ids{$manager_email}
+        = find_manager_id($manager_email, $bugzilla_emails{$manager_email});
+    }
+    my $mapping = {
+      user_id         => $user->id,
+      manager_email   => $manager_email,
+      manager_user_id => $manager_email ? $manager_ids{$manager_email} : undef,
+    };
+
     # The same GitHub account pointing at two different Bugzilla accounts is a
     # problem in the source data. Prefer an enabled account, since get_user()
     # never returns a disabled one. Otherwise keep the first, which the query's
     # ORDER BY makes the lowest bugzilla_email rather than whichever row arrived
     # first. Either way, make the conflict visible.
     if (exists $mappings{$github_username}
-      && $mappings{$github_username} != $user->id)
+      && $mappings{$github_username}->{user_id} != $user->id)
     {
       $duplicates++;
-      my $kept
-        = Bugzilla::User->new({id => $mappings{$github_username}, cache => 1});
+      my $kept = Bugzilla::User->new(
+        {id => $mappings{$github_username}->{user_id}, cache => 1});
       my $ignored = $user;
-      ($kept, $ignored) = ($user, $kept) if $user->is_enabled && !$kept->is_enabled;
-      $mappings{$github_username} = $kept->id;
+      if ($user->is_enabled && !$kept->is_enabled) {
+        ($kept, $ignored) = ($user, $kept);
+        $mappings{$github_username} = $mapping;
+      }
       logger("Conflicting mapping for $github_username: keeping user id "
           . $kept->id
           . ', ignoring '
@@ -220,19 +250,43 @@ sub build_mappings {
       next;
     }
 
-    $mappings{$github_username} = $user->id;
+    $mappings{$github_username} = $mapping;
 
     logger("$github_username => " . $user->login, DEBUG_OUTPUT);
   }
 
   logger(
     'Mapped ' . scalar(keys %mappings) . ' GitHub accounts to Bugzilla users.');
+  logger(
+    sprintf 'Linked %d of %d managers to Bugzilla users.',
+    scalar(grep {defined} values %manager_ids),
+    scalar(keys %manager_ids)
+  );
   logger("Skipped $unknown_users rows with no matching Bugzilla account.")
     if $unknown_users;
   logger("Ignored $duplicates conflicting rows.") if $duplicates;
   logger("Skipped $invalid rows with an invalid GitHub username.") if $invalid;
 
   return \%mappings;
+}
+
+# Return the id of a manager's enabled Bugzilla account, or undef. Most staff
+# have not linked a Bugzilla account in the dataset, so fall back to their Duo
+# username.
+sub find_manager_id {
+  my ($manager_email, $bugzilla_email) = @_;
+
+  if ($bugzilla_email) {
+    my $user = Bugzilla::User->new({name => $bugzilla_email, cache => 1});
+    return $user->id if $user && $user->is_enabled;
+  }
+
+  my $user = Bugzilla::Extension::BMO::GitHubUserMap->get_user_by_ldap_email(
+    $manager_email);
+  return $user->id if $user;
+
+  logger("No single Bugzilla account for manager $manager_email.", DEBUG_OUTPUT);
+  return undef;
 }
 
 # Run $sql against BigQuery and return an arrayref of hashrefs keyed by column

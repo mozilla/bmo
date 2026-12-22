@@ -1465,7 +1465,8 @@ sub db_schema_abstract_schema {
   # Populated nightly from an SRE-managed BigQuery dataset by
   # extensions/BMO/bin/sync_github_users.pl; nothing else writes to it.
   # github_username is always stored lowercased because GitHub logins are
-  # case-insensitive.
+  # case-insensitive. manager_email is the LDAP address of the person's manager,
+  # and manager_user_id their Bugzilla account when they have one.
   $args->{schema}->{github_user_map} = {
     FIELDS => [
       id              => {TYPE => 'INTSERIAL',    NOTNULL => 1, PRIMARYKEY => 1,},
@@ -1475,6 +1476,12 @@ sub db_schema_abstract_schema {
         NOTNULL    => 1,
         REFERENCES =>
           {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'CASCADE',},
+      },
+      manager_email   => {TYPE => 'VARCHAR(255)'},
+      manager_user_id => {
+        TYPE       => 'INT3',
+        REFERENCES =>
+          {TABLE => 'profiles', COLUMN => 'userid', DELETE => 'SET NULL',},
       },
       last_updated => {TYPE => 'DATETIME', NOTNULL => 1,},
     ],

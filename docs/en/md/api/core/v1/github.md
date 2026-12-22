@@ -136,7 +136,8 @@ The GitHub to Bugzilla account mapping lives in the `github_user_map` table,
 which is refreshed nightly from an SRE-managed BigQuery dataset by
 `extensions/BMO/bin/sync_github_users.pl`. Bugzilla never contacts BigQuery
 while handling a webhook. Authors with no mapping are simply left alone, so
-this is a best-effort convenience rather than a guarantee.
+this is a best-effort convenience rather than a guarantee. The table also
+records each person's manager, which auto-assignment does not use.
 
 Note that the author is read from the webhook payload, not from the account
 whose API key signed the request: the webhook is delivered by a shared bot

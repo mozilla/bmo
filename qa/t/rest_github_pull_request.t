@@ -274,6 +274,32 @@ if (!Bugzilla::User->new({name => $disabled_login})) {
 ok(!Bugzilla::User->check({name => $disabled_login})->is_enabled,
   'the conflicting account is disabled');
 
+# One manager is found through bugzilla_email in the fixture, the other only
+# through the Duo username set here.
+my $manager = Bugzilla::User->check({name => $config->{admin_user_login}});
+my $duo_manager
+  = Bugzilla::User->new({name => 'duo-manager@mozilla.test'})
+  || Bugzilla::User->create({
+  login_name    => 'duo-manager@mozilla.test',
+  cryptpassword => 'github-sync-manager-passw0rd!',
+  });
+my $dbh = Bugzilla->dbh;
+$dbh->do("UPDATE profiles SET mfa = 'Duo' WHERE userid = ?",
+  undef, $duo_manager->id);
+$dbh->do('DELETE FROM profile_mfa WHERE user_id = ?', undef, $duo_manager->id);
+$dbh->do("INSERT INTO profile_mfa (user_id, name, value) VALUES (?, 'user', ?)",
+  undef, $duo_manager->id, 'no-bugzilla@staff.test');
+
+# Start with an out of date manager, which the sync must replace.
+my $assignee = Bugzilla::User->check({name => $config->{editbugs_user_login}});
+$dbh->do('DELETE FROM github_user_map');
+$dbh->do(
+  'INSERT INTO github_user_map
+     (github_username, user_id, manager_email, manager_user_id, last_updated)
+   VALUES (?, ?, ?, ?, NOW())', undef, 'bmo-sync-editbugs', $assignee->id,
+  'old-manager@staff.test', $duo_manager->id
+);
+
 is(
   system(
     'cd /app && perl -I/app -I/app/local/lib/perl5'
@@ -283,16 +309,26 @@ is(
   'sync_github_users.pl succeeded'
 );
 
-my $mapped = Bugzilla->dbh->selectall_hashref(
-  'SELECT github_username, user_id FROM github_user_map', 'github_username');
+my $mapped = $dbh->selectall_hashref(
+  'SELECT github_username, user_id, manager_email, manager_user_id
+     FROM github_user_map', 'github_username'
+);
 
 is(scalar keys %{$mapped}, 2, 'rows with no Bugzilla account were skipped');
 ok($mapped->{'bmo-sync-editbugs'},   'editbugs mapping imported');
 ok($mapped->{'bmo-sync-canconfirm'}, 'mixed case username was lowercased');
 
-my $assignee = Bugzilla::User->check({name => $config->{editbugs_user_login}});
 is($mapped->{'bmo-sync-editbugs'}->{user_id},
   $assignee->id, 'editbugs mapping points at the right account');
+
+is($mapped->{'bmo-sync-editbugs'}->{manager_email},
+  'no-github@staff.test', 'an out of date manager was replaced');
+is($mapped->{'bmo-sync-editbugs'}->{manager_user_id},
+  $manager->id, 'manager linked through bugzilla_email');
+is($mapped->{'bmo-sync-canconfirm'}->{manager_email},
+  'no-bugzilla@staff.test', 'second manager imported');
+is($mapped->{'bmo-sync-canconfirm'}->{manager_user_id},
+  $duo_manager->id, 'manager linked through their Duo username');
 
 $t->post_ok(
   $url . 'rest/bug' => {'X-Bugzilla-API-Key' => $api_key} => json => $new_bug)
