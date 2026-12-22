@@ -354,6 +354,8 @@ ok(!$sel->is_element_present('//select[@name="op_sys"]'),
 ok(!$sel->is_element_present('//select[@name="rep_platform"]'),
   "Hardware field not editable");
 $sel->click_ok("cc-summary");
+ok(wait_for_js($sel, 'return !!document.querySelector("#cc-list .cc-remove")'),
+  'CC list loaded');
 
 # display all links for removing a cc list member
 $sel->driver->execute_script('
