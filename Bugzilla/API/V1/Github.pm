@@ -510,7 +510,7 @@ sub _auto_assign_bug {
   my ($self, $bug, $github_username) = @_;
 
   return 0 if !Bugzilla->params->{github_pr_auto_assign_enabled};
-  return 0 if !$github_username;
+  return 0 if !defined $github_username || $github_username eq '';
 
   my $assigned = 0;
 
