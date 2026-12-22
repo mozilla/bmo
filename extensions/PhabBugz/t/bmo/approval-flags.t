@@ -291,6 +291,55 @@ foreach my $status (qw(accepted needs-revision)) {
   );
 }
 
+# An author update never undoes a decision on the request (bug 2036489)
+foreach my $case (['granted', '+'], ['rejected', '-']) {
+  my ($what, $decision) = @$case;
+  foreach my $status (qw(needs-review changes-planned)) {
+    my ($revision, $attachment, $raw) = revision_attachment(
+      status    => $decision eq '+' ? 'needs-review' : 'needs-revision',
+      reviewers => [{phid => $relman_phab->{phid}, status => 'accepted'}]);
+    apply_flags($attachment, $revision, $author_phab, 1);
+    if ($decision eq '+') {
+      apply_flags($attachment, $revision, $relman_phab, 0);
+    }
+    is_deeply(
+      approval_flags($attachment),
+      {'approval-mozilla-beta' => $decision},
+      "request is $what (`$decision`) before the author's update"
+    );
+
+    $raw->{fields}{status}{value} = $status;
+    apply_flags($attachment, reload($revision), $author_phab, 0);
+    is_deeply(
+      approval_flags($attachment),
+      {'approval-mozilla-beta' => $decision},
+      "an author update to a $status revision leaves a $what request alone"
+    );
+  }
+}
+
+# An author update does not fail on a bug without the approval flag
+foreach my $case (
+  ['product',   'bugzilla.mozilla.org', 'General'],
+  ['component', 'Firefox',              'Installer'],
+  )
+{
+  my ($what, $product, $component) = @$case;
+  my ($revision, $attachment, $raw) = revision_attachment(
+    status    => 'changes-planned',
+    product   => $product,
+    component => $component
+  );
+  $raw->{fields}{status}{value} = 'needs-review';
+  ok(
+    lives {
+      apply_flags($attachment, reload($revision), $author_phab, 0)
+    },
+    "moving a revision out of WIP does not fail when the $what lacks the flag"
+  );
+  is_deeply(approval_flags($attachment), {}, 'no flag is set');
+}
+
 # Abandoning a revision rejects its approval request
 foreach my $case (['pending', '?'], ['granted', '+']) {
   my ($what, $before) = @$case;

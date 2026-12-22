@@ -74,12 +74,23 @@ sub set_attachment_approval_flags {
     'needs-revision'  => '-',
   };
 
+  # The repo short name is the appropriate value that aligns with flag names.
+  my $repo_name = $revision->repository->short_name;
+
+  # With the move to git some repository short names in Phabricator changed but
+  # we want to use the old approval flags so we map the new names to the old if
+  # they exist
+  $repo_name = LEGACY_APPROVAL_MAPPING->{$repo_name} || $repo_name;
+
+  my $approval_flag_name = "approval-mozilla-$repo_name";
+
   # Abandoning withdraws the uplift request, whoever the changer is.
   my $is_abandoned = $revision->status eq 'abandoned';
 
   # Find the current review status of the revision changer
-  my $status          = undef;
-  my $reviewer_status = undef;
+  my $status           = undef;
+  my $reviewer_status  = undef;
+  my $is_author_update = 0;
 
   if ($is_new || $is_abandoned) {
     $reviewer_status = $revision->status;
@@ -103,8 +114,23 @@ sub set_attachment_approval_flags {
       && $revision->author->id == $phab_user->id
       && $revision->status =~ /^(?:changes-planned|draft|needs-review)$/)
     {
-      $reviewer_status = $revision->status;
-      $status          = $revision_status_flag_map->{$reviewer_status};
+      # This runs on any update by the author, such as a comment, so it must
+      # not undo a decision already made on the request.
+      my ($decided) = grep {
+               $_->name eq $approval_flag_name
+            && ($_->status eq '+' || $_->status eq '-')
+      } @{$attachment->flags};
+
+      if ($decided) {
+        INFO( "Approval flag `$approval_flag_name` is already `"
+            . $decided->status
+            . "`. Leaving it to the release managers.");
+        return;
+      }
+
+      $reviewer_status  = $revision->status;
+      $status           = $revision_status_flag_map->{$reviewer_status};
+      $is_author_update = 1;
     }
   }
 
@@ -115,22 +141,23 @@ sub set_attachment_approval_flags {
     return;
   }
 
-  # The repo short name is the appropriate value that aligns with flag names.
-  my $repo_name = $revision->repository->short_name;
-
-  # With the move to git some repository short names in Phabricator changed but
-  # we want to use the old approval flags so we map the new names to the old if
-  # they exist
-  $repo_name = LEGACY_APPROVAL_MAPPING->{$repo_name} || $repo_name;
-
-  my $approval_flag_name = "approval-mozilla-$repo_name";
-
   # Skip if the flag type is explicitly disabled globally (bug 1990568),
   # but still let `set_flags` fail later if it is enabled yet missing from
   # the bug's product/component.
   my $approval_flag = Bugzilla::FlagType->new({name => $approval_flag_name});
   if ($approval_flag && !$approval_flag->is_active) {
     INFO("Approval flag `$approval_flag_name` is disabled. Skipping.");
+    return;
+  }
+
+  # Unlike a new revision, an author update would throw from `set_flags` on a
+  # bug whose component lacks the flag, and the feed would retry the story
+  # forever. Skip it instead.
+  if ($is_author_update
+    && !grep { $_->name eq $approval_flag_name } @{$attachment->flag_types})
+  {
+    INFO( "Approval flag `$approval_flag_name` is not available for this "
+        . "bug. Skipping.");
     return;
   }
 
