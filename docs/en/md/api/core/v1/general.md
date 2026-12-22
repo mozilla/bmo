@@ -109,7 +109,8 @@ Getting or searching bugs with a key that lacks `comment.read` or
 Adding a comment while changing a bug or an attachment, or changing the privacy
 or tags of comments, needs `comment.write`. Setting the flags of a bug while
 changing an attachment needs `bug.write`. Listing the members of a group needs
-`user.read`.
+`user.read`. Getting products with `product.read` includes their components,
+without needing `component.read`.
 
 `bug.read` does allow searching bugs by the content of their comments and
 attachments. The results don't include that content, but someone with the key
@@ -119,7 +120,9 @@ covers, includes changes to the descriptions of its attachments and to the tags
 of its comments.
 
 If the user can edit other accounts, a key with `user.write` can change
-passwords and group membership, so protect it like a key with full access.
+passwords and group membership, so protect it like a key with full access. If
+the user can create and change groups, a key with `group.write` can also change
+who is in a group, through its user regexp.
 
 Send only one authentication method with each request. BMO does not combine
 credentials or choose the strongest method when more than one is supplied.

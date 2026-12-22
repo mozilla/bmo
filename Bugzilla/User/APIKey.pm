@@ -82,8 +82,15 @@ use constant ALL_SCOPES => [
       'Create and change user accounts, including their passwords and groups'
   },
   {name => 'group.read',       description => 'Read groups'},
-  {name => 'group.write',      description => 'Create and change groups'},
-  {name => 'product.read',     description => 'Read products'},
+  {
+    name        => 'group.write',
+    description =>
+      'Create and change groups, including who is in them through the user regexp'
+  },
+  {
+    name        => 'product.read',
+    description => 'Read products and their components'
+  },
   {name => 'product.write',    description => 'Create products'},
   {name => 'component.read',   description => 'Read components'},
   {name => 'component.write',  description => 'Create and change components'},
