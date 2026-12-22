@@ -502,10 +502,13 @@ $sel->type_ok('comment', 'Awesome comment that should be added instantly');
 $sel->click_ok('bottom-save-btn', 'Save changes');
 # The page is not reloaded, so wait for the comment to be added and for the
 # comment field, which is read-only while posting, to be editable again.
-wait_for_js($sel, '
-  return document.body.textContent.includes("Awesome comment that should be added instantly")
-    && !document.querySelector("#comment").readOnly;
-');
+ok(
+  wait_for_js($sel, '
+    return document.body.textContent.includes("Awesome comment that should be added instantly")
+      && !document.querySelector("#comment").readOnly;
+  '),
+  'Comment posted and comment field editable again'
+);
 like($sel->get_location, qr/show_bug\.cgi\?id=$bug2_id$/, 'Still on the bug page');
 ok(!$sel->is_text_present('Email sent to 1 recipient'), 'Form not submitted');
 $sel->is_text_present_ok('Awesome comment that should be added instantly',
