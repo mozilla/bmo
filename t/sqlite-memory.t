@@ -147,6 +147,24 @@ subtest 'update_settings removes obsolete api_key_only setting' => sub {
   }
 };
 
+subtest 'sql_iposition' => sub {
+  my $dbh = Bugzilla->dbh;
+  my @warnings;
+  local $SIG{__WARN__} = sub { push @warnings, @_ };
+
+  my $position = sub {
+    return scalar $dbh->selectrow_array(
+      'SELECT ' . $dbh->sql_iposition('?', '?'), undef, @_);
+  };
+
+  # SQLite's version takes the text first, so that is the bind order.
+  is($position->('Foobar', 'BAR'), 4,     'ignores case');
+  is($position->('foobar', 'baz'), 0,     'no match');
+  is($position->(undef,    'bar'), undef, 'NULL text gives NULL');
+  is($position->('foobar', undef), undef, 'NULL fragment gives NULL');
+  is_deeply(\@warnings, [], 'no warnings');
+};
+
 SKIP: {
   skip 'default product cannot be created without default assignee', 1;
   $lives_ok->(

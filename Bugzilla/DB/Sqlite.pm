@@ -61,6 +61,7 @@ sub _sqlite_position {
 
 sub _sqlite_position_ci {
   my ($text, $fragment) = @_;
+  return undef if !defined $text || !defined $fragment;
   return _sqlite_position(lc($text), lc($fragment));
 }
 
