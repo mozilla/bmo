@@ -100,6 +100,13 @@ password everywhere.
 You can create more than one API key if required. Each API key has an optional
 description which can help you record what it is used for.
 
+When you create a key, you choose its scopes: what it can read and change,
+such as `bug.read` to read bugs or `comment.write` to add comments. A key
+needs at least one scope, and write access does not include read access. Pick
+only what the software using the key needs. Full access, selected by default,
+gives everything your account can do, also what no scope covers. Keys created
+before scopes existed have full access.
+
 On this page, you can unrevoke, revoke, make sticky, and change the description
 of existing API keys for your login. A revoked key means that it cannot be
 used. The description is optional and purely for your information.

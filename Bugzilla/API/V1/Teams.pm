@@ -14,7 +14,11 @@ use Bugzilla::Teams qw(team_names get_team_info);
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/config/component_teams/:team')->to('V1::Teams#component_teams', team => '');
+  $r->get('/config/component_teams/:team')->to(
+    'V1::Teams#component_teams',
+    team          => '',
+    api_key_scope => 'component.read'
+  );
 }
 
 sub component_teams {

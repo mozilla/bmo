@@ -17,7 +17,8 @@ use Bugzilla::API::V1::Util qw(coerce_booleans merge_request_params);
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->post('/needinfo/mentions')->to('Needinfo::API::V1::Mentions#mentions');
+  $r->post('/needinfo/mentions')
+    ->to('Needinfo::API::V1::Mentions#mentions', api_key_scope => 'comment.read');
 }
 
 # POST /needinfo/mentions

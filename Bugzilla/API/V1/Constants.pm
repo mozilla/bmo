@@ -171,6 +171,7 @@ use constant WS_ERROR_CODE => {
   api_key_revoked              => 306,
   auth_invalid_token           => 307,
   invalid_cookies_or_token     => 307,
+  api_key_insufficient_scope   => 308,
 
   # Except, historically, AUTH_NODATA, which is 410.
   login_required => 410,
@@ -263,6 +264,7 @@ sub REST_STATUS_CODE_MAP {
     302      => STATUS_NOT_AUTHORIZED,
     303      => STATUS_NOT_AUTHORIZED,
     304      => STATUS_NOT_AUTHORIZED,
+    308      => STATUS_NOT_AUTHORIZED,
     410      => STATUS_NOT_AUTHORIZED,
     504      => STATUS_NOT_AUTHORIZED,
     505      => STATUS_NOT_AUTHORIZED,

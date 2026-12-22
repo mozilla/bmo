@@ -11,7 +11,7 @@ use 5.10.1;
 use Mojo::Base qw( Mojolicious::Controller );
 
 use Digest::MD5 qw(md5_base64);
-use List::Util qw(max);
+use List::Util qw(any max);
 use List::MoreUtils qw(uniq);
 use Storable qw(freeze);
 use Types::Standard -all;
@@ -26,8 +26,9 @@ use Bugzilla::Search;
 use Bugzilla::Search::Quicksearch;
 use Bugzilla::Token qw(issue_hash_token);
 use Bugzilla::Util qw(remote_ip trim);
-use Bugzilla::API::V1::Util qw(datetime_format_inbound extract_flags filter
-  filter_wants merge_request_params strip_request_params validate wants_object);
+use Bugzilla::API::V1::Util qw(api_key_lacks_scope datetime_format_inbound
+  extract_flags filter filter_wants merge_request_params require_api_key_scope
+  strip_request_params validate wants_object);
 
 our %api_field_names = reverse %{Bugzilla::Bug::FIELD_MAP()};
 
@@ -47,10 +48,20 @@ sub setup_routes {
     ['/bug/#id'                 => {get => 'get',     put => 'update'}],
     ['/bug/#id/history'         => {get => 'history'}],
   );
+  my %scope = (
+    search              => 'bug.read',
+    possible_duplicates => 'bug.read',
+    get                 => 'bug.read',
+    history             => 'bug.read',
+    create              => 'bug.write',
+    update              => ['bug.write', 'bug.alias'],
+  );
   foreach my $route (@routes) {
     my ($path, $actions) = @$route;
     foreach my $method (sort keys %$actions) {
-      $routes->$method($path)->to("V1::Bug#$actions->{$method}");
+      my $action = $actions->{$method};
+      $routes->$method($path)
+        ->to("V1::Bug#$action", api_key_scope => $scope{$action});
     }
     $routes->options($path)
       ->to('V1::Bug#options', allow => join(', ', map {uc} sort keys %$actions));
@@ -448,6 +459,16 @@ sub update {
   my $ids = delete $params->{ids};
   defined $ids || return $self->code_error('param_required', {param => 'ids'});
 
+  # A key with bug.alias but not bug.write may only change aliases.
+  my $api_key = Bugzilla->request_cache->{api_key};
+  if ($api_key && !$api_key->has_scope('bug.write')) {
+    return $self->user_error('api_key_insufficient_scope',
+      {scopes => ['bug.write']})
+      if any { $_ ne 'alias' } keys %$params;
+  }
+  require_api_key_scope('comment.write')
+    if any { exists $params->{$_} } qw(comment comment_is_private comment_tags);
+
   my @bugs = map { Bugzilla::Bug->check($_) } @$ids;
 
   my %values = %$params;
@@ -684,6 +705,7 @@ sub _fault {
 sub _preload_bugs_comment_edit_info {
   my ($self, $bugs, $params) = @_;
 
+  return if api_key_lacks_scope('comment.read');
   return unless filter_wants $params, 'comments', ['extra'];
   Bugzilla::API::V1::Util->preload_comment_edit_info(
     [map { @{$_->comments} } @$bugs]);
@@ -733,7 +755,9 @@ sub _bug_to_hash {
     $item{'assigned_to_detail'}
       = $util->user_to_hash($bug->assigned_to, $params, undef, 'assigned_to');
   }
-  if (filter_wants $params, 'attachments', ['extra']) {
+  if (filter_wants($params, 'attachments', ['extra'])
+    && !api_key_lacks_scope('attachment.read'))
+  {
     my @result;
     foreach my $attachment (@{$bug->attachments}) {
       next if $attachment->isprivate && !$user->is_insider;
@@ -749,7 +773,9 @@ sub _bug_to_hash {
   if (filter_wants $params, 'classification') {
     $item{classification} = $self->type('string', $bug->classification);
   }
-  if (filter_wants $params, 'comments', ['extra']) {
+  if (filter_wants($params, 'comments', ['extra'])
+    && !api_key_lacks_scope('comment.read'))
+  {
     my @result;
     my $comments
       = $bug->comments({order => 'oldest_to_newest', after => $params->{new_since}});
@@ -784,7 +810,9 @@ sub _bug_to_hash {
     my @depends_on = map { $self->type('int', $_) } @{$bug->dependson};
     $item{'depends_on'} = \@depends_on;
   }
-  if (filter_wants $params, 'description', ['extra']) {
+  if (filter_wants($params, 'description', ['extra'])
+    && !api_key_lacks_scope('comment.read'))
+  {
     my $comment = Bugzilla::Comment->match({bug_id => $bug->id, LIMIT => 1})->[0];
     $item{'description'}
       = ($comment && (!$comment->is_private || Bugzilla->user->is_insider))

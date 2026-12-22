@@ -20,10 +20,10 @@ use Bugzilla::Util qw(datetime_from);
 sub setup_routes {
   my ($class, $r) = @_;
 
-  $r->get('/version')->to('V1::Bugzilla#version');
-  $r->get('/extensions')->to('V1::Bugzilla#extensions');
-  $r->get('/timezone')->to('V1::Bugzilla#timezone');
-  $r->get('/time')->to('V1::Bugzilla#time');
+  $r->get('/version')->to('V1::Bugzilla#version', api_key_scope => 'any');
+  $r->get('/extensions')->to('V1::Bugzilla#extensions', api_key_scope => 'any');
+  $r->get('/timezone')->to('V1::Bugzilla#timezone', api_key_scope => 'any');
+  $r->get('/time')->to('V1::Bugzilla#time', api_key_scope => 'any');
   $r->get('/jobqueue_status')->to('V1::Bugzilla#jobqueue_status');
 
   foreach my $path (qw(/version /extensions /timezone /time /jobqueue_status)) {

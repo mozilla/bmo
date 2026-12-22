@@ -292,6 +292,11 @@ body.mfa-warning #mfa-select button {
   white-space: nowrap;
 }
 
+.apikey-scope-names {
+  max-width: 25em;
+  white-space: normal;
+}
+
 @media screen and (width < 1024px) {
   table.collapsible,
   table.collapsible :is(tbody, tr, th, td) {

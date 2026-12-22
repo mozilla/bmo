@@ -23,8 +23,10 @@ use URI::QueryParam;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->get('/bitly/shorten')->to('Bitly::API::V1::Bitly#shorten');
-  $r->get('/bitly/list')->to('Bitly::API::V1::Bitly#list');
+  $r->get('/bitly/shorten')
+    ->to('Bitly::API::V1::Bitly#shorten', api_key_scope => 'bug.read');
+  $r->get('/bitly/list')
+    ->to('Bitly::API::V1::Bitly#list', api_key_scope => 'bug.read');
   $r->options($_)->to(cb => \&render_options, allow => 'GET')
     foreach qw(/bitly/shorten /bitly/list);
 }

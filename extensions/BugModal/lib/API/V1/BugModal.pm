@@ -35,30 +35,36 @@ sub setup_routes {
 
   # return all the products accessible by the user.
   # required by new-bug
-  $r->get('/bug_modal/initial_field_values')->to($to . 'initial_field_values');
+  $r->get('/bug_modal/initial_field_values')
+    ->to($to . 'initial_field_values', api_key_scope => 'product.read');
 
   # return all the components pertaining to the product (?product=).
   # required by new-bug
-  $r->get('/bug_modal/product_info')->to($to . 'product_info');
+  $r->get('/bug_modal/product_info')
+    ->to($to . 'product_info', api_key_scope => 'product.read');
 
   # return all the lazy-loaded data; kept in sync with the UI's
   # requirements.
-  $r->get('/bug_modal/edit/:id' => [@id])->to($to . 'edit');
+  $r->get('/bug_modal/edit/:id' => [@id])
+    ->to($to . 'edit', api_key_scope => 'bug.read');
 
   # returns pre-formatted HTML, enabling reuse of the user template
-  $r->get('/bug_modal/cc/:id' => [@id])->to($to . 'cc');
+  $r->get('/bug_modal/cc/:id' => [@id])
+    ->to($to . 'cc', api_key_scope => 'bug.read');
 
   # returns pre-formatted HTML representing the comment tags
-  $r->get('/bug_modal/comment_tags/:id' => [@id])->to($to . 'comment_tags');
+  $r->get('/bug_modal/comment_tags/:id' => [@id])
+    ->to($to . 'comment_tags', api_key_scope => 'comment.read');
 
   # make changes to comment tags and return preformatted html
   $r->put('/bug_modal/update_comment_tags/:id' => [@id])
-    ->to($to . 'update_comment_tags');
+    ->to($to . 'update_comment_tags', api_key_scope => 'comment.write');
 
   # returns fields that require touching when the product is changed.
   # products with slashes in their name means we have to grab the product
   # from the query-string (?product=) instead of the path
-  $r->get('/bug_modal/new_product/:id' => [@id])->to($to . 'new_product');
+  $r->get('/bug_modal/new_product/:id' => [@id])
+    ->to($to . 'new_product', api_key_scope => 'bug.read');
 
   $r->options("/bug_modal/$_")->to(cb => \&render_options, allow => 'GET')
     foreach qw(initial_field_values product_info);

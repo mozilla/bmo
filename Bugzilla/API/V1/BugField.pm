@@ -42,7 +42,8 @@ sub setup_routes {
   );
   foreach my $route (@routes) {
     my ($path, $action) = @$route;
-    $routes->get($path)->to("V1::BugField#$action");
+    $routes->get($path)
+      ->to("V1::BugField#$action", api_key_scope => 'product.read');
     $routes->options($path)->to('V1::BugField#options');
   }
 }
