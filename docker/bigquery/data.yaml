@@ -215,6 +215,11 @@ projects:
               - email: former@staff.test
                 github_username: bmo-sync-editbugs
                 bugzilla_email: a-former@mozilla.test
+              # Not a valid GitHub login, and equal to the first row under an
+              # accent-insensitive collation: must be skipped, not inserted.
+              - email: accented@staff.test
+                github_username: bmo-sync-éditbugs
+                bugzilla_email: canconfirm@mozilla.test
               - email: canconfirm@staff.test
                 github_username: BMO-Sync-Canconfirm
                 bugzilla_email: " canconfirm@mozilla.test "

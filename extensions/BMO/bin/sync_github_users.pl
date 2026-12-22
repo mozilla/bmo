@@ -58,6 +58,11 @@ use Mojo::Util qw(getopt);
 use constant GITHUB_USERNAME_COLUMN => 'github_username';
 use constant BUGZILLA_EMAIL_COLUMN  => 'bugzilla_email';
 
+# A lowercased GitHub login: ASCII letters, digits and hyphens, at most 39
+# characters. The underscore admits Enterprise Managed User logins, which end
+# in _shortcode.
+use constant GITHUB_LOGIN_RE => qr/^[a-z0-9_-]{1,39}\z/;
+
 # BigQuery caps a single page of results; we page through the rest.
 use constant MAX_RESULTS_PER_PAGE => 1000;
 
@@ -163,6 +168,7 @@ sub build_mappings {
   my %mappings;
   my $unknown_users = 0;
   my $duplicates    = 0;
+  my $invalid       = 0;
 
   foreach my $row (@{$bq_rows}) {
     # Trimmed because MySQL ignores trailing spaces when comparing, so a padded
@@ -174,6 +180,15 @@ sub build_mappings {
     next if !defined $bugzilla_email  || $bugzilla_email eq '';
 
     $github_username = lc $github_username;
+
+    # Perl compares these keys byte for byte but the unique index compares by
+    # collation, so "renee" and "renée" would be two mappings here and one row
+    # there, aborting the sync.
+    if ($github_username !~ GITHUB_LOGIN_RE) {
+      $invalid++;
+      logger("Invalid GitHub username for $bugzilla_email, skipping.");
+      next;
+    }
 
     my $user = Bugzilla::User->new({name => $bugzilla_email, cache => 1});
     if (!$user) {
@@ -215,6 +230,7 @@ sub build_mappings {
   logger("Skipped $unknown_users rows with no matching Bugzilla account.")
     if $unknown_users;
   logger("Ignored $duplicates conflicting rows.") if $duplicates;
+  logger("Skipped $invalid rows with an invalid GitHub username.") if $invalid;
 
   return \%mappings;
 }

@@ -139,6 +139,17 @@ ok(!$assigned, 'a bug the author cannot see is not auto-assigned');
 is($secret_bug->assigned_to->id, $nobody->id,
   'the restricted bug keeps its original assignee');
 
+# Someone taking the bug after the webhook loaded it must not be overwritten.
+my $taken_bug = new_bug();
+$dbh->do('UPDATE bugs SET assigned_to = ? WHERE bug_id = ?',
+  undef, $admin->id, $taken_bug->id);
+ok(
+  !$controller->_auto_assign_bug($taken_bug, $github_username),
+  'a bug assigned since it was loaded is not auto-assigned'
+);
+is($taken_bug->assigned_to->id,
+  $nobody->id, 'the stale bug object was left alone');
+
 # The bug is already changed when bugmail is sent, so a failure to send it must
 # not fail the webhook request.
 {

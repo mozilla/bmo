@@ -178,10 +178,17 @@ sub pull_request {
   # author from the payload rather than the account that called this endpoint:
   # the webhook is delivered by a shared bot account, so the caller tells us
   # nothing about who actually wrote the code.
+  #
+  # The transaction holds the row lock _auto_assign_bug takes until update()
+  # has written the assignment.
+  Bugzilla->dbh->bz_start_transaction;
+
   my $assigned
     = $self->_auto_assign_bug($bug, $payload->{pull_request}->{user}->{login});
 
   my $changes = $bug->update($timestamp);
+
+  Bugzilla->dbh->bz_commit_transaction;
 
   # Fixup attachments with same github pull request but on different bugs
   my %other_bugs;
@@ -548,6 +555,22 @@ sub _auto_assign_bug {
           . ' to '
           . $assignee->login
           . " ($github_username): that account cannot see the bug.");
+      return;
+    }
+
+    # $bug was loaded before the attachment was created, so someone may have
+    # taken it since, and update() would overwrite them. Check the stored
+    # owner under a row lock that the caller's transaction holds. A locking
+    # read rather than a conditional UPDATE, because update() reads the old
+    # values back to decide what changed and would then log nothing.
+    my $owner_id
+      = Bugzilla->dbh->selectrow_array(
+      'SELECT assigned_to FROM bugs WHERE bug_id = ? FOR UPDATE',
+      undef, $bug->id);
+    if ($owner_id != $bug->assigned_to->id) {
+      WARN('Not auto-assigning bug '
+          . $bug->id
+          . " to $github_username: its assignee changed during the request.");
       return;
     }
 
