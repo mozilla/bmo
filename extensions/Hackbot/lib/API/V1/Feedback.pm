@@ -79,12 +79,14 @@ sub _submit {
   return $self->user_error('rate_limit')
     if $feedback_class->rate_limited($user);
 
-  # The details are logged server-side; the page only needs to know it failed.
+  # The error is logged server-side; the page only needs to know what failed.
+  # The page calls a comment "details", as it isn't posted on the bug.
+  my $name = $type eq 'rating' ? 'rating' : 'details';
   return $self->render(
     status => 502,
     json   => {
       error   => 1,
-      message => 'Your feedback could not be sent to Hackbot. Try again later.'
+      message => "Your $name could not be sent to Hackbot. Try again later."
     }
   ) unless $feedback_class->submit($comment, $user, $type, $content)->{ok};
 

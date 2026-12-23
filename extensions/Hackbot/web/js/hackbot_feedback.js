@@ -17,26 +17,29 @@ class HackbotFeedback {
     none: 'Add feedback',
   };
 
-  /** @type {string | null} */
+  /**
+   * Rating Hackbot has, as far as this page knows.
+   * @type {string | null}
+   */
   rating = null;
 
-  /** Whether a request is in flight. */
-  busy = false;
-
   /**
-   * Rating button whose request is in flight, so that a double click on it counts once.
+   * Rating clicked last, which differs from `rating` until it's sent.
    * @type {string | null}
    */
-  sendingRating = null;
+  wantedRating = null;
+
+  /** Whether a rating is being sent. */
+  isRating = false;
+
+  /** Whether the details in the panel are being sent. */
+  isSubmitting = false;
 
   /**
-   * Rating button clicked while a request was in flight, to be handled after it.
-   * @type {string | null}
+   * Type of feedback whose error is shown, so that the other type's success doesn't hide it.
+   * @type {'rating' | 'comment' | null}
    */
-  queuedRating = null;
-
-  /** Whether the panel was submitted while a rating was in flight, to be handled after it. */
-  submitQueued = false;
+  failedType = null;
 
   /**
    * @param {HTMLElement} $wrapper The `.hackbot-feedback` element of a comment.
@@ -104,7 +107,15 @@ class HackbotFeedback {
       return [];
     }
 
-    return [...this.$categories.querySelectorAll('input:checked')].map(($input) => $input.value);
+    return this.checkedCategories;
+  }
+
+  /**
+   * Categories ticked, whether or not they are offered at the moment.
+   * @type {string[]}
+   */
+  get checkedCategories() {
+    return [...(this.$categories?.querySelectorAll('input:checked') ?? [])].map(($input) => $input.value);
   }
 
   /**
@@ -126,50 +137,49 @@ class HackbotFeedback {
   }
 
   /**
-   * Send a rating, unless it is the current one.
+   * Send a rating. While one is being sent, only the last one clicked is sent after it.
    * @param {string} rating `helpful` or `not_helpful`.
    */
   async rate(rating) {
-    if (this.busy) {
-      this.queuedRating = rating === this.sendingRating ? null : rating;
+    this.wantedRating = rating;
+
+    if (this.isRating) {
       return;
     }
 
-    if (rating !== this.rating) {
-      this.sendingRating = rating;
+    this.isRating = true;
 
-      const sent = await this.send('rating', { rating });
+    while (this.wantedRating !== this.rating) {
+      const sending = this.wantedRating;
 
-      this.sendingRating = null;
-
-      if (!sent) {
-        this.queuedRating = null;
-        this.submitQueued = false;
-        return;
+      if (await this.send('rating', { rating: sending })) {
+        this.rating = sending;
+        this.updateControls();
+        this.reportSuccess(
+          'rating',
+          !this.$panel.hidden && this.hasDetails && !this.isSubmitting
+            ? 'Rating sent. Press Submit to send your details.'
+            : 'Thanks for your feedback.',
+        );
+      } else {
+        this.wantedRating = this.rating;
       }
-
-      this.rating = rating;
-      this.updateControls();
-      this.setStatus(
-        !this.$panel.hidden && this.hasDetails
-          ? 'Rating sent. Press Submit to send your details.'
-          : 'Thanks for your feedback.',
-      );
     }
 
-    await this.handleQueued();
+    this.isRating = false;
   }
 
   /**
    * Send the details in the panel.
    */
   async submit() {
-    if (this.busy) {
-      this.submitQueued = true;
+    if (this.isSubmitting) {
       return;
     }
 
     if (!this.hasDetails) {
+      // This replaces any error on screen, which then no longer needs to be kept.
+      this.failedType = null;
       this.setStatus(
         this.offersCategories ? 'Choose an item or enter your feedback first.' : 'Enter your feedback first.',
         true,
@@ -178,64 +188,71 @@ class HackbotFeedback {
       return;
     }
 
-    const { details } = this;
-    const sent = await this.send('comment', details);
+    const getFields = () => JSON.stringify([this.$text.value.trim(), this.checkedCategories]);
+    const fields = getFields();
 
-    // Pressing Submit again meanwhile needs no second request; changes made since are handled below.
-    this.submitQueued = false;
+    this.isSubmitting = true;
+
+    const sent = await this.send('comment', this.details);
+
+    this.isSubmitting = false;
 
     if (!sent) {
-      this.queuedRating = null;
       return;
     }
 
     // The fields stay editable during the request, so don't throw away changes that weren't part of it.
-    if (JSON.stringify(this.details) !== JSON.stringify(details)) {
-      this.setStatus('Sent, but without your latest changes. Submit again to send them too.');
-    } else {
-      this.clearDetails();
-      this.closePanel();
-      this.setStatus('Thanks for your feedback.');
+    if (getFields() !== fields) {
+      this.reportSuccess('comment', 'Sent, but without your latest changes. Submit again to send them too.');
+      return;
     }
 
-    await this.handleQueued();
+    this.clearDetails();
+    this.hidePanel();
+    this.reportSuccess('comment', 'Thanks for your feedback.');
   }
 
   /**
-   * Handle what was clicked while a request was in flight: the rating first, then the panel, which goes with it.
-   */
-  async handleQueued() {
-    const { queuedRating } = this;
-
-    if (queuedRating) {
-      this.queuedRating = null;
-      await this.rate(queuedRating);
-    } else if (this.submitQueued) {
-      this.submitQueued = false;
-      await this.submit();
-    }
-  }
-
-  /**
-   * Send feedback.
+   * Send feedback, and show an error if that fails.
    * @param {'rating' | 'comment'} type Type of feedback.
    * @param {object} feedback Feedback to send.
    * @returns {Promise<boolean>} Whether Bugzilla accepted it.
    */
   async send(type, feedback) {
-    this.setBusy(true);
+    // The buttons stay enabled: a disabled one would lose focus to the page.
+    this.$wrapper.setAttribute('aria-busy', 'true');
+
+    if (this.failedType === type) {
+      this.failedType = null;
+    }
 
     try {
       await Bugzilla.API.post(`hackbot/comment_feedback/${this.commentId}/${type}`, feedback);
 
       return true;
     } catch ({ name, message }) {
-      // Only an API error carries a message meant for the reader.
-      this.setStatus(name === 'APIError' ? message : 'Your feedback could not be sent. Try again later.', true);
+      // Only an API error carries a message meant for the reader. The other type may well have been sent.
+      const fallback = `Your ${type === 'rating' ? 'rating' : 'details'} could not be sent. Try again later.`;
+
+      this.setStatus(name === 'APIError' ? message : fallback, true);
+      this.failedType = type;
 
       return false;
     } finally {
-      this.setBusy(false);
+      const isOtherBusy = type === 'rating' ? this.isSubmitting : this.isRating;
+
+      this.$wrapper.setAttribute('aria-busy', String(isOtherBusy));
+    }
+  }
+
+  /**
+   * Show that feedback was sent, unless an error about the other type is showing.
+   * @param {'rating' | 'comment'} type Type of feedback.
+   * @param {string} message Message to show.
+   */
+  reportSuccess(type, message) {
+    if (!this.failedType || this.failedType === type) {
+      this.setStatus(message);
     }
   }
 
@@ -268,17 +285,24 @@ class HackbotFeedback {
 
   openPanel() {
     this.updateControls();
-    this.setStatus('');
+    this.clearStatus();
     this.$panel.hidden = false;
     this.$toggle.setAttribute('aria-expanded', 'true');
     this.$text.focus();
   }
 
+  /**
+   * Close the panel at the reader's request. Messages about it go too.
+   */
   closePanel() {
+    this.hidePanel();
+    this.clearStatus();
+  }
+
+  hidePanel() {
     const hadFocus = this.$panel.contains(document.activeElement);
 
     this.$panel.hidden = true;
-    this.setStatus('');
     this.$toggle.setAttribute('aria-expanded', 'false');
 
     if (hadFocus) {
@@ -286,17 +310,13 @@ class HackbotFeedback {
     }
   }
 
-  /**
-   * @param {boolean} busy Whether a request is in flight.
-   */
-  setBusy(busy) {
-    this.busy = busy;
-    // The buttons stay enabled: a disabled one loses focus to the page, and clicks meanwhile are queued.
-    this.$wrapper.setAttribute('aria-busy', String(busy));
+  clearStatus() {
+    this.failedType = null;
+    this.setStatus('');
   }
 
   /**
-   * @param {string} message Text to show beside the buttons, or an empty string to clear it.
+   * @param {string} message Text to show beside the buttons.
    * @param {boolean} [isError] Whether the message reports a failure.
    */
   setStatus(message, isError = false) {

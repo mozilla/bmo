@@ -8,9 +8,9 @@
 package Bugzilla::Extension::Hackbot::Client;
 
 # The HTTP side of talking to the Hackbot API, and nothing else: no caching,
-# no shaping of the data. Every request goes through _get(), so changing how
-# BMO authenticates (e.g. a Google ID token instead of X-API-Key) is a change
-# in one place.
+# no shaping of the data. Every request takes its headers from _headers(), so
+# changing how BMO authenticates (e.g. a Google ID token instead of X-API-Key)
+# is a change in one place.
 
 use 5.10.1;
 use strict;
@@ -82,27 +82,28 @@ sub submit_feedback {
   return {ok => 0, status => 0, errmsg => 'hackbot_api_url is not set'}
     unless $self->{base_url};
 
-  my @headers = (
-    'Accept'       => 'application/json',
-    'Content-Type' => 'application/json',
-  );
-  push @headers, ('X-API-Key' => $self->{api_key}) if $self->{api_key};
-
   my $response = $self->{ua}->post(
-    $self->{base_url} . "feedback/bugzilla/$type",
-    @headers, Content => encode_json($feedback)
+    $self->{base_url} . "feedback/bugzilla/$type", $self->_headers,
+    'Content-Type' => 'application/json',
+    Content        => encode_json($feedback)
   );
 
   return {ok => 1} if $response->is_success;
   return {ok => 0, status => $response->code, errmsg => $response->status_line};
 }
 
+sub _headers {
+  my ($self) = @_;
+  my @headers = ('Accept' => 'application/json');
+  push @headers, ('X-API-Key' => $self->{api_key}) if $self->{api_key};
+  return @headers;
+}
+
 sub _get {
   my ($self, $url, $etag) = @_;
 
-  my @headers = ('Accept' => 'application/json');
-  push @headers, ('X-API-Key'     => $self->{api_key}) if $self->{api_key};
-  push @headers, ('If-None-Match' => $etag)            if defined $etag;
+  my @headers = $self->_headers;
+  push @headers, ('If-None-Match' => $etag) if defined $etag;
 
   my $response = $self->{ua}->get($url, @headers);
 

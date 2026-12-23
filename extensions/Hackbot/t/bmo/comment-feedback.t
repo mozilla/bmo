@@ -329,7 +329,9 @@ SKIP: {
 
 $hackbot_result = {ok => 0, status => 503, errmsg => '503 Service Unavailable'};
 rate($triage, $reader, {rating => 'helpful'})->status_is(502)
-  ->json_like('/message', qr/could not be sent/);
+  ->json_like('/message', qr/Your rating could not be sent/);
+remark($triage, $reader, {text => 'Hi.'})->status_is(502)
+  ->json_like('/message', qr/Your details could not be sent/);
 $hackbot_result = {ok => 1};
 
 # What the bug page is given.
