@@ -438,6 +438,23 @@ sub is_uplift_request_form_story_change {
   return $story_text =~ /\s+uplift request field/;
 }
 
+sub is_revision_status_change_story {
+
+  # Return `true` if the story reports the revision's author asking for review
+  # or planning changes, which are the status changes that move the approval
+  # request of an uplift revision. Phabricator words these stories as:
+  #   <user> requested review of D123: <title>.
+  #   <user> published D123: <title> for review.
+  #   <user> planned changes to D123: <title>.
+  # The story text is that of the strongest transaction of the edit, so a
+  # comment or a new diff in the same edit does not hide the status change.
+  my ($story_text) = @_;
+
+  return $story_text =~ m{
+    \s+(?:requested\s+review\s+of|published|planned\s+changes\s+to)\s+D\d+
+  }x;
+}
+
 sub has_uplift_request_form_changed {
   # Return `true` if the uplift request form has changed since last check.
   my ($revision) = @_;
@@ -759,7 +776,8 @@ sub process_revision_change {
     # set the approval flags. This ensures that users who create revisions will
     # set the flag to `?`, and only approvals from `mozilla-next-drivers` group
     # members will set the flag to `+` or `-`.
-    set_attachment_approval_flags($attachment, $revision, $changer, $is_new);
+    set_attachment_approval_flags($attachment, $revision, $changer, $is_new,
+      is_revision_status_change_story($story_text));
   }
 
   # Attachment obsoletes and desscription

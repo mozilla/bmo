@@ -61,7 +61,7 @@ use constant LEGACY_APPROVAL_MAPPING => {
 
 # Set approval flags on Phabricator revision bug attachments.
 sub set_attachment_approval_flags {
-  my ($attachment, $revision, $phab_user, $is_new) = @_;
+  my ($attachment, $revision, $phab_user, $is_new, $status_changed) = @_;
   my $bmo_user = $phab_user->bugzilla_user;
 
   my $revision_status_flag_map = {
@@ -110,12 +110,17 @@ sub set_attachment_approval_flags {
     # needs-review. Their request for approval is the revision's own status.
     # Only the statuses the author can set apply: `+` and `-` are decisions of
     # a release manager, which the loop above covers.
+    #
+    # This only applies when the story reports the author changing the status.
+    # Otherwise their next comment would request approval again after someone
+    # cleared the flag, because the revision is still in needs-review.
     if ( !$status
+      && $status_changed
       && $revision->author->id == $phab_user->id
       && $revision->status =~ /^(?:changes-planned|draft|needs-review)$/)
     {
-      # This runs on any update by the author, such as a comment, so it must
-      # not undo a decision already made on the request.
+      # A status change can still follow a decision on the request, such as the
+      # author moving a granted revision back to WIP, so it must not undo it.
       my ($decided) = grep {
                $_->name eq $approval_flag_name
             && ($_->status eq '+' || $_->status eq '-')
