@@ -67,7 +67,7 @@ $(function() {
                 $('#ch-' + id).hide();
                 $('#cc-' + id).show();
             }
-            $(`#ct-${id}, #cr-${id}, #cre-${id}, #ctag-${id}`).hide();
+            $(`#ct-${id}, #cr-${id}, #cre-${id}, #cfb-${id}, #ctag-${id}`).hide();
             $(`#c${id}`).find('.activity, .attachment').hide();
             update_spinner(realSpinner, false);
         }
@@ -76,12 +76,12 @@ $(function() {
                 $('#cc-' + id).hide();
                 $('#ch-' + id).show();
             }
-            $(`#ct-${id}, #cr-${id}, #cre-${id}, #ctag-${id}`).show();
+            $(`#ct-${id}, #cr-${id}, #cre-${id}, #cfb-${id}, #ctag-${id}`).show();
             $(`#c${id}`).find('.activity, .attachment').show();
             update_spinner(realSpinner, true);
         }
         else {
-            $(`#ct-${id}, #cre-${id}, #c${id} .attachment`).slideToggle('fast').promise().done(() => {
+            $(`#ct-${id}, #cre-${id}, #cfb-${id}, #c${id} .attachment`).slideToggle('fast').promise().done(() => {
                 $('#c' + id).find('.activity').toggle();
                 if ($('#ct-' + id + ':visible').length) {
                     $(`#cr-${id}, #ctag-${id}`).show();

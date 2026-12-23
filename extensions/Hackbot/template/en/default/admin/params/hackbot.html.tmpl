@@ -26,5 +26,14 @@
      hackbot_ui_url =>
        'Base URL of the Hackbot UI, ending with a slash. Run links are'
        _ ' built from this URL followed by runs/ and the run id.',
+     hackbot_feedback_enabled =>
+       'Show Helpful and Not helpful buttons on Hackbot comments, and send what people choose to the Hackbot API.'
+       _ ' Because feedback leaves Bugzilla, only public comments on public bugs get the buttons.'
+       _ ' Needs hackbot_user, hackbot_api_url and hackbot_api_key.',
+     hackbot_feedback_categories =>
+       'The categories offered with a Not helpful rating, as a JSON object. Each key is an agent name and each'
+       _ ' value is a list of {"id": ..., "label": ...} objects, shown in that order. Ids may use lowercase'
+       _ ' letters, digits and hyphens. Comments from an agent with no list get only the text field.'
+       _ ' Hackbot has no field for categories, so their labels are sent as the first line of the text.',
    }
 %]
