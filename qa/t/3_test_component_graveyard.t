@@ -24,6 +24,7 @@ logout($sel);
 
 # Make sure admin user can access graveyard page
 log_in($sel, $config, 'admin');
+set_parameters($sel, {"Bug Fields" => {"useclassification-on" => undef}});
 $sel->open_ok('/admin/component/graveyard');
 $sel->wait_for_page_to_load_ok(WAIT_TIME);
 $sel->title_is('Component Graveyard');

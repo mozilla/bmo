@@ -227,7 +227,6 @@ sub file_bug_in_product {
   $sel->add_cookie('TUI',
     'expert_fields=1&history_query=1&people_query=1&information_query=1&custom_search_query=1'
   );
-  sleep(1);
 
   $classification ||= "Unclassified";
   $sel->click_ok("//a[./span[contains(text(), 'New Bug')]]", undef, "Go create a new bug");
@@ -266,7 +265,6 @@ sub file_bug_in_product {
     );
   }
   $sel->title_is("Enter Bug: $product", "Display form to enter bug data");
-  sleep(1); # FIXME: Delay for slow page performance
 
   # Select the defect type by default
   # `check_ok()` doesn't work here because the checkbox is invisible
@@ -290,8 +288,11 @@ sub create_bug {
 sub edit_bug {
   my ($sel, $bug_id, $bug_summary, $options) = @_;
   my $btn_id = $options ? $options->{id} : 'bottom-save-btn';
+  remember_page($sel);
   $sel->click_ok($btn_id);
   $sel->wait_for_page_to_load_ok(WAIT_TIME);
+  # Saving may try an API request first, so the new page can load after the click
+  wait_for_new_page($sel);
   $sel->is_text_present_ok("Changes submitted for bug $bug_id");
 }
 
@@ -306,6 +307,7 @@ sub go_to_bug {
   my ($sel, $bug_id, $no_edit) = @_;
 
   $sel->type_ok("quicksearch_top", $bug_id);
+  remember_page($sel);
   $sel->driver->find_element('//*[@id="quicksearch_top"]')->submit;
   $sel->wait_for_page_to_load_ok(WAIT_TIME);
   check_page_load($sel,
@@ -313,8 +315,18 @@ sub go_to_bug {
   my $bug_title = $sel->get_title();
   utf8::encode($bug_title) if utf8::is_utf8($bug_title);
   $sel->title_like(qr/^$bug_id /, $bug_title);
-  sleep(1); # FIXME: Sometimes we try to click edit bug before it is ready so wait a second
-  $sel->click_ok('mode-btn-readonly', 'Click Edit Bug') if !$no_edit;
+  # The page is ready once the Edit button has its click handler. There is no
+  # button when logged out.
+  wait_for_js($sel, '
+    const button = document.querySelector("#mode-btn");
+    return !button || !!jQuery._data(button, "events")?.click;
+  ') or ok(0, 'Bug page is ready within 5s');
+  if (!$no_edit) {
+    $sel->click_ok('mode-btn-readonly', 'Click Edit Bug');
+    # The button is hidden once the editable field values have been loaded.
+    wait_for_js($sel, 'return !document.querySelector("#mode-btn")?.offsetParent')
+      or ok(0, 'Editable field values are loaded within 5s');
+  }
   expand_all_modules($sel);
 
   # Remove the blue New Changes link because the sticky banner causes a click interception issue in
@@ -426,12 +438,10 @@ sub open_advanced_search_page {
   $sel->add_cookie('TUI',
     'expert_fields=1&history_query=1&people_query=1&information_query=1&custom_search_query=1'
   );
-  sleep(1);
 
   $sel->click_ok("//a[./span[contains(text(), 'Advanced Search')]]");
   $sel->wait_for_page_to_load(WAIT_TIME);
   $sel->remove_all_selections('classification');
-  sleep(1); # FIXME: Delay for slow page performance
 }
 
 # $params is a hashref of the form:
@@ -494,16 +504,65 @@ sub set_parameters {
 
 my @ANY_KEYS = qw( t token list_id );
 
+# WebDriver gives each document's root element its own ID, so comparing IDs tells
+# a newly loaded page from the previous one even when both have the same URL.
+# Returns '' if there is no page or, with $loaded_only, if it is still loading.
+sub current_page_id {
+  my ($sel, $loaded_only) = @_;
+  my $root = eval {
+    $sel->driver->execute_script(
+      'return !arguments[0] || document.readyState === "complete" ? document.documentElement : null',
+      $loaded_only ? 1 : 0
+    );
+  };
+  return $root ? $root->id : '';
+}
+
+my $last_page_id = '';
+
+# Record the current page as the one that wait_for_new_page() must leave.
+sub remember_page {
+  my ($sel) = @_;
+  $last_page_id = current_page_id($sel);
+}
+
+# Wait up to 10 seconds for a page other than the last remembered one to finish
+# loading and, if given, for the $is_expected callback to return true. A timeout
+# fails the test, because later checks could otherwise pass on the old page.
+sub wait_for_new_page {
+  my ($sel, $is_expected) = @_;
+  for (0 .. 100) {
+    my $page_id = current_page_id($sel, 1);
+    return
+      if $page_id
+      && $page_id ne $last_page_id
+      && (!$is_expected || $is_expected->());
+    select(undef, undef, undef, 0.1);
+  }
+  ok(0, 'New page loaded within 10s');
+  diag('Still at ' . $sel->get_location);
+}
+
+# Wait for a new page to load at the expected URL, then test the URL.
 sub check_page_load {
   my ($sel, $expected) = @_;
-  # FIXME: For some reason in some cases I need this otherwise
-  # it thinks it is still on the previous page
-  sleep(2);
-  my $expected_uri = URI->new($expected);
-  my $uri = URI->new($sel->get_location);
+  wait_for_new_page($sel, sub {
+    my ($uri, $expected_uri) = comparable_uris($sel->get_location, $expected);
+    return $uri eq $expected_uri;
+  });
+  my ($uri, $expected_uri) = comparable_uris($sel->get_location, $expected);
+  remember_page($sel);
+
+  my ($pkg, $file, $line) = caller;
+  is($uri, $expected_uri, "checking location on $file line $line");
+}
+
+# Normalize the parts of two URLs that are allowed to differ.
+sub comparable_uris {
+  my ($uri, $expected_uri) = map { URI->new($_) } @_;
 
   foreach my $u ($expected_uri, $uri) {
-    $u->host('HOSTNAME:8000');
+    $u->host('HOSTNAME:8000') if $u->can('host');    # about:blank has no host
     # Remove list id from newquery param
     if ($u->query_param('newquery')) {
       my $newquery = $u->query_param('newquery');
@@ -530,8 +589,7 @@ sub check_page_load {
   fix_query_order($uri);
   fix_query_order($expected_uri);
 
-  my ($pkg, $file, $line) = caller;
-  is($uri, $expected_uri, "checking location on $file line $line");
+  return ($uri, $expected_uri);
 }
 
 sub fix_query_order {
