@@ -1008,11 +1008,15 @@ Bugzilla.Toast = class Toast {
     if (!$toast) {
       $toast = document.createElement('div');
       $toast.id = 'toast';
-      $toast.classList.add(position);
       $toast.setAttribute('role', 'alert');
       $toast.style.display = 'none';
       document.querySelector('#bugzilla-body').appendChild($toast);
     }
+
+    // Finish the previous toast first, if any, because it clears the message at the end. `stop()`
+    // doesn’t work here, because it leaves the timer of `delay()` running.
+    $($toast).finish();
+    $toast.className = position;
 
     if (html) {
       $toast.innerHTML = message;

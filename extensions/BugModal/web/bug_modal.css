@@ -1004,45 +1004,62 @@ td.flag-requestee {
   outline: 2px solid var(--focused-control-border-color);
 }
 
+/* Collapsed change sets: comments hidden by default have an alternative header */
+.change-set.is-collapsed > :is(.attachment, .comment-text, .comment-reactions, .activity),
+.change-set.is-collapsed :is(.change-meta, .comment-tags),
+.change-set.is-collapsed.is-default-collapsed .change-head:not(.default-collapsed),
+.change-set:not(.is-collapsed) :is(.default-collapsed, .expand-btn) {
+  display: none;
+}
+
 .change-head {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
   padding: 8px;
   border-bottom: 1px solid var(--primary-region-border-color);
   background-color: var(--primary-region-header-background-color);
 }
 
-.change-gravatar {
-  padding: 0 8px 0 0 !important;
+.change-head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.change-gravatar .vcard {
-  width: 36px;
-  text-align: center;
+.change-gravatar {
+  flex: none;
+}
+
+/* Gravatars can be disabled in the user preferences */
+.change-gravatar:not(:has(.gravatar)) {
+  display: none;
+}
+
+.change-gravatar .gravatar {
+  display: block;
+  margin: 0;
+}
+
+.change-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.change-set:not(.is-collapsed) :is(.change-gravatar, .change-info) {
+  align-self: flex-start;
 }
 
 .change-author {
-  width: 100%;
-  vertical-align: middle;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
 }
 
 .change-author .vcard {
-  display: inline;
+  min-width: 0;
 }
 
 .change-authors {
   font-weight: bold;
-  padding-right: 8px;
-}
-
-.change-author .user-role {
-  margin-left: 1em;
-  border: 1px solid var(--positive-message-foreground-color);
-  border-radius: 4px;
-  padding: 1px 4px;
-  color: var(--positive-message-foreground-color);
-  font-size: var(--font-size-x-small);
 }
 
 .change-name,
@@ -1070,34 +1087,68 @@ h3.change-name a {
 }
 
 .comment-private {
-  display: inline-block;
-  margin: 0 8px;
+  flex: none;
 }
 
-.comment-actions > [role="group"] {
-  display: flex;
-  align-items: center;
-  white-space: nowrap;
+.comment-actions {
+  position: relative;
+  flex: none;
 }
 
-.comment-actions .tag-btn .icon::before {
-  content: '\E54E';
+/* Use the same look as the icons on the global header */
+:is(.comment-menu-btn, .expand-btn) .icon {
+  opacity: .75;
+  font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
 }
 
-.comment-actions .reply-btn .icon::before {
-  content: '\E15E';
+.comment-menu-btn .icon::before {
+  content: '\E5D3';
 }
 
-.comment-actions .change-spinner[aria-expanded="true"] .icon::before {
-  content: '\E15B';
+.comment-actions [role="menu"] {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  border: 1px solid var(--menu-border-color);
+  border-radius: var(--menu-border-radius);
+  min-width: 120px;
+  color: var(--menu-foreground-color);
+  background-color: var(--menu-background-color);
+  box-shadow: var(--menu-box-shadow);
 }
 
-.comment-actions .change-spinner[aria-expanded="false"] .icon::before {
+/* Arrow pointing at the button */
+.comment-actions [role="menu"]::before {
+  position: absolute;
+  top: -6px;
+  right: 10px;
+  border: 1px solid var(--menu-border-color);
+  border-width: 1px 0 0 1px;
+  width: 10px;
+  height: 10px;
+  background-color: var(--menu-background-color);
+  transform: rotate(45deg);
+  content: '';
+}
+
+.comment-actions [role="menuitem"] {
+  position: relative;
+  border: 0;
+  text-align: start;
+}
+
+.comment-actions [role="menuitem"]:disabled {
+  color: var(--disabled-control-foreground-color);
+  pointer-events: none;
+}
+
+.expand-btn {
+  flex: none;
+}
+
+.expand-btn .icon::before {
   content: '\E145';
-}
-
-.comment-tags {
-  padding: 0 !important;
 }
 
 .comment-tag {
@@ -1146,17 +1197,14 @@ a.comment-tag-url {
 }
 
 .comment-collapse-reason {
-  padding: 5px 7px !important;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 
 .default-collapsed {
+  padding-block: 2px;
   color: var(--tertiary-label-color);
   background: inherit;
-}
-
-.default-collapsed .comment-actions {
-  padding: 2px;
 }
 
 .private-comment {
@@ -1867,16 +1915,13 @@ a.lightbox-icon.markdown {
     margin: 0;
   }
 
-  .comment .comment-actions > [role="group"] {
-    justify-content: flex-end;
+  .change-head-main {
     flex-wrap: wrap;
-    gap: 4px;
-    width: 68px;
+    justify-content: flex-end;
   }
 
-  .comment .comment-actions > [role="group"] .comment-private {
-    width: 100%;
-    text-align: center;
+  .change-info {
+    min-width: 120px;
   }
 
   #att-overlay[open] {

@@ -8,7 +8,7 @@
 
 [% RETURN UNLESS user.in_group('canconfirm') %]
 [% IF action.who.is_new %]
-<span class="user-role new_user" title="
+<span class="user-role new-user" title="
 [%- action.who.comment_count FILTER html %] comment[% "s" IF action.who.comment_count != 1 -%]
 , created [%
 IF action.who.creation_age == 0 %]today[%

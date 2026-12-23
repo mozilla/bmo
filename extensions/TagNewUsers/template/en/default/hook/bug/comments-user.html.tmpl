@@ -8,7 +8,7 @@
 
 [% RETURN UNLESS user.in_group('canconfirm') %]
 [% IF comment.author.is_new %]
-<span class="user-role new_user" title="
+<span class="user-role new-user" title="
 [%- comment.author.comment_count FILTER html %] comment[% "s" IF comment.author.comment_count != 1 -%]
 , created [%
 IF comment.author.creation_age == 0 %]today[%
@@ -20,5 +20,5 @@ ELSE %][% comment.author.creation_age FILTER html %] day[% "s" IF comment.author
       && comment.author.first_patch_bug_id == bug.id
       && comment.attachment.ispatch
 %]
-<span class="user-role new_user">First Patch</span>
+<span class="user-role">First Patch</span>
 [% END %]
