@@ -6,9 +6,9 @@
  * defined by the Mozilla Public License, v. 2.0. */
 
 /**
- * Feedback controls on a Hackbot comment. Helpful and Not helpful send a rating as soon as they are clicked, and
- * clicking the pressed one again takes it back. Add feedback opens a panel for a longer answer, with or without a
- * rating. Each send replaces the reader's earlier feedback on the comment, so it carries both parts.
+ * Feedback controls on a Hackbot comment. Helpful and Not helpful send a rating as soon as they are clicked; it can be
+ * changed but not taken back. Add feedback opens a panel for a longer answer, with or without a rating. Hackbot keeps
+ * the two apart: a new rating replaces the reader's old one, while everything submitted from the panel is kept.
  */
 class HackbotFeedback {
   static placeholders = {
@@ -19,12 +19,6 @@ class HackbotFeedback {
 
   /** @type {string | null} */
   rating = null;
-
-  /**
-   * Details submitted from the panel, sent again with a later rating. What is typed but not submitted stays out of it.
-   * @type {{ categories: string[], text: string }}
-   */
-  submitted = { categories: [], text: '' };
 
   /** Whether a request is in flight. */
   busy = false;
@@ -114,18 +108,25 @@ class HackbotFeedback {
   }
 
   /**
-   * Whether the panel holds text or categories that differ from what was last submitted.
-   * @type {boolean}
+   * What the panel holds. The text is trimmed.
+   * @type {{ categories: string[], text: string }}
    */
-  get hasUnsentDetails() {
-    return (
-      this.$text.value.trim() !== this.submitted.text ||
-      (this.offersCategories && this.categories.join() !== this.submitted.categories.join())
-    );
+  get details() {
+    return { categories: this.categories, text: this.$text.value.trim() };
   }
 
   /**
-   * Send a rating, or take it back when the pressed button is clicked again.
+   * Whether the panel holds any text or categories.
+   * @type {boolean}
+   */
+  get hasDetails() {
+    const { categories, text } = this.details;
+
+    return !!text || !!categories.length;
+  }
+
+  /**
+   * Send a rating, unless it is the current one.
    * @param {string} rating `helpful` or `not_helpful`.
    */
   async rate(rating) {
@@ -134,35 +135,33 @@ class HackbotFeedback {
       return;
     }
 
-    const next = rating === this.rating ? null : rating;
-    const { categories, text } = this.submitted;
+    if (rating !== this.rating) {
+      this.sendingRating = rating;
 
-    this.sendingRating = rating;
+      const sent = await this.send('rating', { rating });
 
-    const sent = await this.send({ rating: next, categories: next === 'not_helpful' ? categories : [], text });
+      this.sendingRating = null;
 
-    this.sendingRating = null;
+      if (!sent) {
+        this.queuedRating = null;
+        this.submitQueued = false;
+        return;
+      }
 
-    if (!sent) {
-      this.queuedRating = null;
-      this.submitQueued = false;
-      return;
+      this.rating = rating;
+      this.updateControls();
+      this.setStatus(
+        !this.$panel.hidden && this.hasDetails
+          ? 'Rating sent. Press Submit to send your details.'
+          : 'Thanks for your feedback.',
+      );
     }
 
-    this.rating = next;
-    this.updateControls();
-
-    if (this.queuedRating || this.submitQueued) {
-      await this.handleQueued();
-    } else if (!this.$panel.hidden && this.hasUnsentDetails) {
-      this.setStatus(`${next ? 'Rating sent.' : 'Rating removed.'} Press Submit to send your details.`);
-    } else {
-      this.setStatus(next ? 'Thanks for your feedback.' : 'Rating removed.');
-    }
+    await this.handleQueued();
   }
 
   /**
-   * Send the details in the panel along with the current rating.
+   * Send the details in the panel.
    */
   async submit() {
     if (this.busy) {
@@ -170,11 +169,7 @@ class HackbotFeedback {
       return;
     }
 
-    const { rating, categories } = this;
-    const text = this.$text.value.trim();
-
-    // Emptying the panel takes back details submitted earlier; otherwise there is nothing to send.
-    if (!text && !categories.length && !this.hasUnsentDetails) {
+    if (!this.hasDetails) {
       this.setStatus(
         this.offersCategories ? 'Choose an item or enter your feedback first.' : 'Enter your feedback first.',
         true,
@@ -183,27 +178,27 @@ class HackbotFeedback {
       return;
     }
 
-    const sent = await this.send({ rating, categories, text });
+    const { details } = this;
+    const sent = await this.send('comment', details);
 
     // Pressing Submit again meanwhile needs no second request; changes made since are handled below.
     this.submitQueued = false;
 
     if (!sent) {
       this.queuedRating = null;
-    } else {
-      // Categories are only offered, and only sent, with Not helpful. Otherwise keep those submitted before.
-      this.submitted = { categories: rating === 'not_helpful' ? categories : this.submitted.categories, text };
-
-      // The fields stay editable during the request, so don't hide changes that weren't part of it.
-      if (this.hasUnsentDetails) {
-        this.setStatus('Sent, but without your latest changes. Submit again to include them.');
-      } else {
-        this.closePanel();
-        this.setStatus(text || categories.length ? 'Thanks for your feedback.' : 'Details removed.');
-      }
-
-      await this.handleQueued();
+      return;
     }
+
+    // The fields stay editable during the request, so don't throw away changes that weren't part of it.
+    if (JSON.stringify(this.details) !== JSON.stringify(details)) {
+      this.setStatus('Sent, but without your latest changes. Submit again to send them too.');
+    } else {
+      this.clearDetails();
+      this.closePanel();
+      this.setStatus('Thanks for your feedback.');
+    }
+
+    await this.handleQueued();
   }
 
   /**
@@ -222,15 +217,16 @@ class HackbotFeedback {
   }
 
   /**
-   * Send feedback, replacing what was sent before.
-   * @param {{ rating: string | null, categories: string[], text: string }} feedback Feedback to send.
+   * Send feedback.
+   * @param {'rating' | 'comment'} type Type of feedback.
+   * @param {object} feedback Feedback to send.
    * @returns {Promise<boolean>} Whether Bugzilla accepted it.
    */
-  async send(feedback) {
+  async send(type, feedback) {
     this.setBusy(true);
 
     try {
-      await Bugzilla.API.post(`hackbot/comment_feedback/${this.commentId}`, feedback);
+      await Bugzilla.API.post(`hackbot/comment_feedback/${this.commentId}/${type}`, feedback);
 
       return true;
     } catch ({ name, message }) {
@@ -258,6 +254,16 @@ class HackbotFeedback {
     // With categories to choose from, the text can be left out.
     this.$text.placeholder =
       HackbotFeedback.placeholders[this.rating ?? 'none'] + (this.offersCategories ? ' (optional)' : '');
+  }
+
+  /**
+   * Empty the panel once its details are sent, so that they aren't sent a second time.
+   */
+  clearDetails() {
+    this.$text.value = '';
+    this.$categories?.querySelectorAll('input').forEach(($input) => {
+      $input.checked = false;
+    });
   }
 
   openPanel() {

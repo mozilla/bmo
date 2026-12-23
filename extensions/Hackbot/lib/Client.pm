@@ -72,13 +72,12 @@ sub bug_runs {
 }
 
 # Send a reader's feedback on a Hackbot comment, as built by
-# Bugzilla::Extension::Hackbot::Feedback. Hackbot keeps one entry per comment
-# and user, so a later call replaces an earlier one. The path and body are
-# BMO's proposal for the receiving endpoint (mozilla/ai-dev#7833).
+# Bugzilla::Extension::Hackbot::Feedback. $type is "rating" or "comment": a new
+# rating replaces the person's old one, while every comment is kept.
 #
 # Returns {ok => 1} or {ok => 0, status => <http code>, errmsg => ...}
 sub submit_feedback {
-  my ($self, $feedback) = @_;
+  my ($self, $type, $feedback) = @_;
 
   return {ok => 0, status => 0, errmsg => 'hackbot_api_url is not set'}
     unless $self->{base_url};
@@ -90,7 +89,7 @@ sub submit_feedback {
   push @headers, ('X-API-Key' => $self->{api_key}) if $self->{api_key};
 
   my $response = $self->{ua}->post(
-    $self->{base_url} . 'feedback',
+    $self->{base_url} . "feedback/bugzilla/$type",
     @headers, Content => encode_json($feedback)
   );
 

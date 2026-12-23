@@ -17,15 +17,30 @@ use Bugzilla::Extension::Hackbot::Feedback;
 
 sub setup_routes {
   my ($class, $r) = @_;
-  $r->post('/hackbot/comment_feedback/:comment_id')
-    ->to('Hackbot::API::V1::Feedback#submit');
+  $r->post('/hackbot/comment_feedback/:comment_id/rating')
+    ->to('Hackbot::API::V1::Feedback#submit_rating');
+  $r->post('/hackbot/comment_feedback/:comment_id/comment')
+    ->to('Hackbot::API::V1::Feedback#submit_comment');
 }
 
-# POST /rest/hackbot/comment_feedback/<comment_id>
-# Body: {rating: "helpful" | "not_helpful" | null, categories: [...], text: "..."}
-# Each call replaces the user's earlier feedback on the comment.
-sub submit {
+# POST /rest/hackbot/comment_feedback/<comment_id>/rating
+# Body: {rating: "helpful" | "not_helpful"}
+# A new rating replaces the user's old one.
+sub submit_rating {
   my ($self) = @_;
+  return $self->_submit('rating');
+}
+
+# POST /rest/hackbot/comment_feedback/<comment_id>/comment
+# Body: {text: "...", categories: [...]}, at least one of them
+# Every comment is kept.
+sub submit_comment {
+  my ($self) = @_;
+  return $self->_submit('comment');
+}
+
+sub _submit {
+  my ($self, $type) = @_;
   Bugzilla->usage_mode(USAGE_MODE_MOJO_REST);
 
   my $user = $self->bugzilla->login(LOGIN_REQUIRED);
@@ -55,8 +70,9 @@ sub submit {
   my ($params, $error, $vars) = merge_request_params($self, ['categories']);
   return $self->user_error($error, $vars) if $error;
 
-  my ($feedback, $invalid, $invalid_vars)
-    = $feedback_class->validate($comment, $params);
+  my $validate = "validate_$type";
+  my ($content, $invalid, $invalid_vars)
+    = $feedback_class->$validate($comment, $params);
   return $self->user_error($invalid, $invalid_vars) if $invalid;
 
   # Every submission is a call to Hackbot, so it is throttled per user.
@@ -70,9 +86,9 @@ sub submit {
       error   => 1,
       message => 'Your feedback could not be sent to Hackbot. Try again later.'
     }
-  ) unless $feedback_class->submit($comment, $user, $feedback)->{ok};
+  ) unless $feedback_class->submit($comment, $user, $type, $content)->{ok};
 
-  return $self->render(json => $feedback);
+  return $self->render(json => $content);
 }
 
 1;

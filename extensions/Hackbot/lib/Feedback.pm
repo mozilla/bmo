@@ -7,10 +7,10 @@
 
 package Bugzilla::Extension::Hackbot::Feedback;
 
-# Reader feedback on Hackbot comments: a Helpful or Not helpful rating, with
-# optional categories and free text. BMO keeps none of it. It checks that the
-# reader may rate the comment, checks the request and forwards it to Hackbot,
-# which stores it against the run that wrote the comment.
+# Reader feedback on Hackbot comments: a Helpful or Not helpful rating, and
+# comments made of free text and categories. BMO keeps none of it. It checks
+# that the reader may give feedback, checks the request and forwards it to
+# Hackbot, which stores it against the run and action that wrote the comment.
 
 use 5.10.1;
 use strict;
@@ -22,7 +22,6 @@ use Bugzilla::Util qw(trim);
 use Bugzilla::Extension::Hackbot::Client;
 use Bugzilla::Extension::Hackbot::Constants;
 
-use JSON ();
 use JSON::MaybeXS ();
 
 sub enabled {
@@ -82,21 +81,28 @@ sub for_comment {
   };
 }
 
-# Checks a request body: rating (helpful, not_helpful, or null for none or to
-# take one back), categories and text. Text needs no rating. Returns
-# ($feedback) or (undef, $error, $vars).
-sub validate {
+# Checks the body of a rating: rating, which is helpful or not_helpful. Returns
+# ({rating => ...}) or (undef, $error, $vars).
+sub validate_rating {
   my ($class, $comment, $params) = @_;
 
-  my $rating = $params->{rating};
-  $rating = undef if defined $rating && !ref $rating && $rating eq '';
-  return _invalid('rating', 'must be helpful, not_helpful or null')
-    if defined $rating && (ref $rating || !HACKBOT_FEEDBACK_RATINGS->{$rating});
+  my $rating = $params->{rating} // '';
+  return _invalid('rating', 'must be helpful or not_helpful')
+    if ref $rating || !HACKBOT_FEEDBACK_RATINGS->{$rating};
+
+  return ({rating => $rating});
+}
+
+# Checks the body of a comment: text and categories, at least one of them.
+# Hackbot takes only text, so the categories' labels become its first line.
+# Returns ({text => ...}) or (undef, $error, $vars).
+sub validate_comment {
+  my ($class, $comment, $params) = @_;
 
   my $chosen = $params->{categories} // [];
   return _invalid('categories', 'must be a list') unless ref $chosen eq 'ARRAY';
-  my @known = map { $_->{id} } @{$class->categories($comment->hackbot->{agent})};
-  my %known = map { $_ => 1 } @known;
+  my @known = @{$class->categories($comment->hackbot->{agent})};
+  my %known = map { $_->{id} => 1 } @known;
   return _invalid('categories', 'contains an unknown category')
     if grep { !defined $_ || ref $_ || !$known{$_} } @$chosen;
 
@@ -106,14 +112,17 @@ sub validate {
   return _invalid('text',
     'must be at most ' . HACKBOT_FEEDBACK_MAX_TEXT . ' characters')
     if length($text) > HACKBOT_FEEDBACK_MAX_TEXT;
+  return _invalid('text', 'is required without categories')
+    if $text eq '' && !@$chosen;
 
-  # Categories say what went wrong, so they only go with not_helpful, in the
-  # order they are offered.
-  my %chosen = map { $_ => 1 } @$chosen;
-  my @categories
-    = ($rating // '') eq 'not_helpful' ? grep { $chosen{$_} } @known : ();
+  # In the order they are offered.
+  my %chosen = map  { $_ => 1 } @$chosen;
+  my @labels = map  { $_->{label} } grep { $chosen{$_->{id}} } @known;
+  my @parts  = grep { $_ ne '' }
+    (@labels ? 'What went wrong: ' . join(', ', @labels) : ''), $text;
 
-  return ({rating => $rating, categories => \@categories, text => $text});
+  my $comment_text = join "\n\n", @parts;
+  return ({text => $comment_text});
 }
 
 sub _invalid {
@@ -147,33 +156,36 @@ sub rate_limited {
     'hackbot_feedback:' . $user->id, @$limit);
 }
 
-# Sends $feedback from $user on $comment to Hackbot. Returns {ok => 1}, or
-# {ok => 0} with the failure logged. Pass `client` to substitute the HTTP
-# client (tests).
+# Sends feedback of $type (rating or comment) from $user on $comment to Hackbot,
+# with $content as returned by validate_$type. Returns {ok => 1}, or {ok => 0}
+# with the failure logged.
 sub submit {
-  my ($class, $comment, $user, $feedback, %args) = @_;
+  my ($class, $comment, $user, $type, $content) = @_;
 
   my $metadata = $comment->hackbot;
-  my $bug      = $comment->bug;
-  my $client   = $args{client} // Bugzilla::Extension::Hackbot::Client->new;
+  my $client   = Bugzilla::Extension::Hackbot::Client->new;
 
-  my $result = $client->submit_feedback({
-    run_id     => $metadata->{run},
-    action_id  => $metadata->{action},
-    agent      => $metadata->{agent},
-    bug_id     => $bug->id + 0,
-    comment_id => $comment->id + 0,
+  my $result = $client->submit_feedback(
+    $type,
+    {
+      run_id => $metadata->{run},
 
-    # Hackbot keeps one entry per comment and user_id.
-    user_id          => $user->id + 0,
-    user_is_editbugs => $user->in_group('editbugs') ? JSON::true : JSON::false,
+      # Hackbot's action IDs are integers. With anything else, the feedback is
+      # on the run as a whole.
+      action_id => $metadata->{action} =~ /\A\d+\z/a
+      ? $metadata->{action} + 0
+      : undef,
 
-    rating     => $feedback->{rating},
-    categories => $feedback->{categories},
-    text       => $feedback->{text},
-  });
+      # Hackbot knows people by their stable ID. The nickname is public; name
+      # and email are optional there and left out.
+      identity =>
+        {provider => 'bugzilla', id => '' . $user->id, nick => $user->nick},
 
-  WARN('Hackbot: feedback on comment '
+      %$content,
+    }
+  );
+
+  WARN("Hackbot: $type on comment "
       . $comment->id
       . ' was not sent: '
       . ($result->{errmsg} // 'unknown error'))

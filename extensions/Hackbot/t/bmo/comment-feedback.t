@@ -33,18 +33,21 @@ use Bugzilla::Group;
 use Bugzilla::Test::Util qw(create_user issue_api_key);
 use Bugzilla::User;
 
-use JSON ();
+use HTTP::Response;
+use JSON qw(decode_json);
 use Test::More;
 use Test::Mojo;
 
-# What would have been sent to Hackbot, and what Hackbot answers.
+# What would have been sent to Hackbot, as [type, body], and what Hackbot
+# answers. The real method is tested on its own at the end.
 my @sent;
-my $hackbot_result = {ok => 1};
+my $hackbot_result  = {ok => 1};
+my $submit_feedback = \&Bugzilla::Extension::Hackbot::Client::submit_feedback;
 {
   no warnings 'redefine';
   *Bugzilla::Extension::Hackbot::Client::submit_feedback = sub {
-    my ($self, $feedback) = @_;
-    push @sent, $feedback;
+    my ($self, $type, $feedback) = @_;
+    push @sent, [$type, $feedback];
     return $hackbot_result;
   };
 }
@@ -121,17 +124,31 @@ sub post_comment {
   return Bugzilla::Comment->new($t->tx->res->json->{id});
 }
 
+my $run_id = '550e8400-e29b-41d4-a716-446655440000';
+
 sub block {
-  my ($agent) = @_;
+  my ($agent, $action) = @_;
+  $action //= 42;
   return join("\n",
-    '---', 'hackbot:', '  run: abc-123', '  action: f00', "  agent: $agent",
-    '---', '', 'The failure is here.');
+    '---',             'hackbot:', "  run: $run_id", "  action: $action",
+    "  agent: $agent", '---',      '',               'The failure is here.');
+}
+
+sub feedback {
+  my ($type, $comment, $user, $body) = @_;
+  return $t->post_ok(
+    '/rest/hackbot/comment_feedback/' . $comment->id . "/$type" =>
+      ($user ? api_headers($user) : {}) => json => $body);
 }
 
 sub rate {
   my ($comment, $user, $body) = @_;
-  return $t->post_ok('/rest/hackbot/comment_feedback/' . $comment->id =>
-      ($user ? api_headers($user) : {}) => json => $body);
+  return feedback('rating', $comment, $user, $body);
+}
+
+sub remark {
+  my ($comment, $user, $body) = @_;
+  return feedback('comment', $comment, $user, $body);
 }
 
 my $bug_id  = file_bug();
@@ -140,84 +157,105 @@ my $bug_fix = post_comment($bug_id, $hackbot, block('bug-fix'));
 my $spoof   = post_comment($bug_id, $other,   block('frontend-triage'));
 my $plain   = post_comment($bug_id, $hackbot, 'No metadata here.');
 
-# Rating and sending.
+# Ratings.
+
+my $identity
+  = {provider => 'bugzilla', id => '' . $reader->id, nick => $reader->nick};
 
 @sent = ();
 rate($triage, $reader, {rating => 'helpful'})->status_is(200)
-  ->json_is('/rating', 'helpful')->json_is('/categories', [])
-  ->json_is('/text', '');
+  ->json_is('/rating', 'helpful');
 is_deeply(
   \@sent,
-  [{
-    run_id           => 'abc-123',
-    action_id        => 'f00',
-    agent            => 'frontend-triage',
-    bug_id           => $bug_id,
-    comment_id       => $triage->id,
-    user_id          => $reader->id,
-    user_is_editbugs => JSON::false,
-    rating           => 'helpful',
-    categories       => [],
-    text             => '',
-  }],
-  'a rating is sent to Hackbot with the run it belongs to'
+  [[
+    'rating',
+    {
+      run_id    => $run_id,
+      action_id => 42,
+      identity  => $identity,
+      rating    => 'helpful',
+    }
+  ]],
+  'a rating is sent with the run and action it belongs to'
 );
 
 @sent = ();
-rate(
-  $triage, $reader,
-  {
-    rating     => 'not_helpful',
-    categories => ['wrong-cause', 'wrong-file'],
-    text       => "  It edited the wrong file.  \n",
-  }
-)->status_is(200)->json_is('/categories', ['wrong-file', 'wrong-cause'])
-  ->json_is('/text', 'It edited the wrong file.');
-is(scalar @sent,          1,                         'one request per submit');
-is($sent[0]->{rating},    'not_helpful',             'rating is sent');
-is_deeply($sent[0]->{categories}, ['wrong-file', 'wrong-cause'],
-  'categories are sent in the order they are offered');
-is($sent[0]->{text}, 'It edited the wrong file.', 'text is trimmed');
+rate($triage, $reader, {rating => 'not_helpful'})->status_is(200);
+is($sent[0][1]{rating}, 'not_helpful', 'the rating can be changed');
 
-rate($triage, $reader,
-  {rating => 'helpful', categories => ['wrong-file'], text => 'Spot on.'})
-  ->status_is(200)->json_is('/categories', [])->json_is('/text', 'Spot on.');
+# Comments. Hackbot takes only text, so categories are written into it.
 
 @sent = ();
-rate($triage, $reader,
-  {rating => undef, categories => ['wrong-file'], text => 'See bug 1.'})
-  ->status_is(200)->json_is('/rating', undef)->json_is('/categories', [])
-  ->json_is('/text', 'See bug 1.');
-is($sent[0]->{text}, 'See bug 1.', 'text is sent without a rating');
+remark($triage, $reader, {text => "  It edited the wrong file.  \n"})
+  ->status_is(200);
+is_deeply(
+  \@sent,
+  [[
+    'comment',
+    {
+      run_id    => $run_id,
+      action_id => 42,
+      identity  => $identity,
+      text      => 'It edited the wrong file.',
+    }
+  ]],
+  'text is trimmed and sent, with no rating needed'
+);
 
-rate($triage, $reader, {rating => undef})->status_is(200)
-  ->json_is('/rating', undef)->json_is('/text', '');
-is($sent[1]->{rating}, undef, 'taking a rating back is sent');
+@sent = ();
+remark($triage, $reader,
+  {categories => ['wrong-cause', 'wrong-file'], text => 'See bug 1.'})
+  ->status_is(200);
+is(
+  $sent[0][1]{text},
+  "What went wrong: Wrong file, Wrong root cause\n\nSee bug 1.",
+  'categories come first, in the order they are offered'
+);
 
-rate($triage, $admin, {rating => 'helpful'})->status_is(200);
-is($sent[-1]->{user_is_editbugs}, JSON::true, 'an editbugs member is marked');
+@sent = ();
+remark($triage, $reader, {categories => ['wrong-file']})->status_is(200);
+is(
+  $sent[0][1]{text},
+  'What went wrong: Wrong file',
+  'categories need no text'
+);
+
+@sent = ();
+remark($bug_fix, $reader, {text => 'Wrong tree.'})
+  ->status_is(200, 'an agent with no categories still takes text');
+
+# Hackbot's action IDs are integers.
+
+my $odd_action
+  = post_comment($bug_id, $hackbot, block('bug-fix', '3f2a9c1e'));
+@sent = ();
+rate($odd_action, $reader, {rating => 'helpful'})->status_is(200);
+is($sent[0][1]{run_id},    $run_id, 'feedback is sent for the run ...');
+is($sent[0][1]{action_id}, undef,   '... without an action ID it would refuse');
 
 # Invalid requests send nothing.
 
 @sent = ();
-rate($triage, $reader, {rating => 'great'})->status_is(400)
-  ->json_like('/message', qr/rating/);
-rate($triage, $reader, {rating => 'not_helpful', categories => ['bogus']})
-  ->status_is(400)->json_like('/message', qr/unknown category/);
-rate($bug_fix, $reader,
-  {rating => 'not_helpful', categories => ['wrong-file']})->status_is(400,
-  'an agent with no categories takes none');
-rate($triage, $reader, {rating => 'helpful', text => 'x' x 2001})
-  ->status_is(400)->json_like('/message', qr/2000/);
+rate($triage, $reader, {rating => $_})->status_is(400)
+  ->json_like('/message', qr/rating/)
+  foreach 'great', '', undef;
+remark($triage, $reader, {categories => ['bogus']})->status_is(400)
+  ->json_like('/message', qr/unknown category/);
+remark($bug_fix, $reader, {categories => ['wrong-file']})
+  ->status_is(400, 'an agent with no categories takes none');
+remark($triage, $reader, {text => 'x' x 2001})->status_is(400)
+  ->json_like('/message', qr/2000/);
+remark($triage, $reader, {text => '  ', categories => []})->status_is(400)
+  ->json_like('/message', qr/required/);
 rate($spoof, $reader, {rating => 'helpful'})->status_is(400)
+  ->json_like('/message', qr/Only comments written by Hackbot/);
+remark($spoof, $reader, {text => 'Hi.'})->status_is(400)
   ->json_like('/message', qr/Only comments written by Hackbot/);
 rate($plain, $reader, {rating => 'helpful'})
   ->status_is(400, 'a Hackbot comment without metadata takes no feedback');
 rate($triage, undef, {rating => 'helpful'})->status_is(401);
+remark($triage, undef, {text => 'Hi.'})->status_is(401);
 is(scalar @sent, 0, 'nothing is sent for a refused request');
-
-rate($bug_fix, $reader, {rating => 'not_helpful', text => 'Wrong tree.'})
-  ->status_is(200, 'an agent with no categories still takes text');
 
 # Feedback goes to Hackbot, so none is taken on a private comment or on a bug
 # in a security group, even from people who can read them.
@@ -246,6 +284,8 @@ Bugzilla->memcached->clear({table => 'bugs', id => $secure_bug});
 
 @sent = ();
 rate($secure_comment, $admin, {rating => 'helpful'})->json_is('/error', 1)
+  ->json_like('/message', qr/only be given on public comments/);
+remark($secure_comment, $admin, {text => 'Hi.'})->json_is('/error', 1)
   ->json_like('/message', qr/only be given on public comments/);
 is(scalar @sent, 0, 'nothing is sent for a bug in a security group');
 
@@ -357,5 +397,54 @@ like($check->('{"a": [{"id": "X Y", "label": "L"}]}'),
 like(
   $check->('{"a": [{"id": "x", "label": "L"}, {"id": "x", "label": "M"}]}'),
   qr/twice/, 'duplicate id');
+
+# The request to Hackbot, as its /feedback/{source}/{rating,comment} endpoints
+# take it (mozilla/ai-dev#7840).
+
+package FakeUA {
+
+  sub new {
+    my ($class, $code) = @_;
+    return bless {code => $code, requests => []}, $class;
+  }
+
+  sub post {
+    my ($self, $url, %args) = @_;
+    push @{$self->{requests}}, {url => $url, %args};
+    return HTTP::Response->new($self->{code});
+  }
+}
+
+my $ua     = FakeUA->new(204);
+my $client = Bugzilla::Extension::Hackbot::Client->new(
+  base_url => 'https://hackbot.test/',
+  api_key  => 'sekrit',
+  ua       => $ua
+);
+my $body = {run_id => $run_id, action_id => 42, text => 'na' . chr(0xef) . 've'};
+
+is_deeply($client->$submit_feedback('comment', $body),
+  {ok => 1}, '204 No Content is a success');
+$client->$submit_feedback('rating', {});
+my ($comment_request, $rating_request) = @{$ua->{requests}};
+is(
+  $comment_request->{url},
+  'https://hackbot.test/feedback/bugzilla/comment',
+  'comment endpoint'
+);
+is(
+  $rating_request->{url},
+  'https://hackbot.test/feedback/bugzilla/rating',
+  'rating endpoint'
+);
+is($comment_request->{'X-API-Key'},    'sekrit',           'the key is sent');
+is($comment_request->{'Content-Type'}, 'application/json', 'as JSON');
+is_deeply(decode_json($comment_request->{Content}), $body, 'the body is intact');
+like($comment_request->{Content}, qr/"action_id":42\b/, 'IDs are numbers');
+
+$ua->{code} = 422;
+my $refused = $client->$submit_feedback('rating', {});
+ok(!$refused->{ok}, 'a refusal is a failure');
+is($refused->{status}, 422, '... with its status');
 
 done_testing;
