@@ -188,6 +188,17 @@ sub load { return Revision->new_from_query({phids => [$raw->{phid}]}) }
   is($conduit->call_count('project.search'), 3, 'one project.search per project');
 }
 
+# projects skips a project Conduit does not return (e.g. hidden from the bot)
+{
+  my $projects = $raw->{attachments}{projects}{projectPHIDs};
+  push @$projects, 'PHID-PROJ-hidden';
+  my $revision = load();
+  is_deeply([map { $_->phid } @{$revision->projects}],
+    [$tag->{phid}, $bmo_group->{phid}, $secure->{phid}],
+    'unresolvable project skipped');
+  pop @$projects;
+}
+
 # repository is cached per request
 {
   my $first  = load();
